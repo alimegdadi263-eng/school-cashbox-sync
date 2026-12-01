@@ -1,4 +1,4 @@
-import { useState, Fragment, useEffect } from "react";
+import { useState, Fragment } from "react";
 import AppLayout from "@/components/AppLayout";
 import { useFinance } from "@/context/FinanceContext";
 import { ACCOUNT_COLUMNS, CASHBOOK_TYPE_LABELS, Transaction, getAccountLabel } from "@/types/finance";
@@ -10,12 +10,7 @@ import { fillJournalVoucher, fillPaymentVoucher } from "@/lib/fillDocxTemplate";
 import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-
-const MONTH_STORAGE_KEY = "cashbook-selected-month";
-const ARABIC_MONTHS = [
-  "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
-  "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول",
-];
+import { financeMonths, getFinancePeriod, getFinanceMonthNames } from "@/lib/financePeriod";
 
 function getTransactionMonthKey(date: string): string {
   return date.slice(0, 7);
@@ -23,7 +18,7 @@ function getTransactionMonthKey(date: string): string {
 
 function getMonthLabel(monthKey: string): string {
   const [year, month] = monthKey.split("-");
-  const monthName = ARABIC_MONTHS[Math.max(0, Math.min(11, Number(month) - 1))] || month;
+  const monthName = financeMonths[Math.max(0, Math.min(11, Number(month) - 1))] || month;
   return `${monthName} ${year}`;
 }
 
@@ -33,8 +28,8 @@ function shiftMonthKey(monthKey: string, delta: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function isMonthKey(value: string | null): value is string {
-  return Boolean(value && /^\d{4}-\d{2}$/.test(value));
+function isMonthKey(value: string): boolean {
+  return getFinanceMonthNames(value).length > 0;
 }
 
 function getTransactionFromTo(tx: Transaction): { from: string; to: string } {
@@ -55,19 +50,16 @@ function getTransactionFromTo(tx: Transaction): { from: string; to: string } {
 }
 
 export default function CashBook() {
-  const { state, deleteTransaction } = useFinance();
+  const { state, deleteTransaction, openPeriod, periodLoading } = useFinance();
   const { toast } = useToast();
   const [filterType, setFilterType] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const saved = localStorage.getItem(MONTH_STORAGE_KEY);
-    if (isMonthKey(saved)) return saved;
-    return new Date().toISOString().slice(0, 7);
-  });
-
-  useEffect(() => {
-    localStorage.setItem(MONTH_STORAGE_KEY, selectedMonth);
-  }, [selectedMonth]);
+  const selectedMonth = getFinancePeriod(state.currentMonth, state.currentYear) || new Date().toISOString().slice(0, 7);
+  const setSelectedMonth = (period: string) => {
+    void openPeriod(period).catch(() => {
+      toast({ title: "تعذر فتح الفترة المالية", description: "تحقق من التخزين واتصال شبكة المدرسة.", variant: "destructive" });
+    });
+  };
 
   const monthTransactions = state.transactions
     .filter((t) => t.status === "active")
@@ -308,24 +300,26 @@ export default function CashBook() {
           </div>
           <div className="flex gap-3 items-center flex-wrap">
             <div className="flex gap-2 items-center">
-              <Button variant="outline" size="sm" onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, -1))}>
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, -1))}>
                 <ChevronRight className="w-4 h-4" />
                 السابق
               </Button>
               <Input
                 type="month"
+                aria-label="الفترة المالية"
+                disabled={periodLoading}
                 value={selectedMonth}
                 onChange={(e) => {
                   if (isMonthKey(e.target.value)) setSelectedMonth(e.target.value);
                 }}
                 className="w-40"
               />
-              <Button variant="outline" size="sm" onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, 1))}>
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, 1))}>
                 التالي
                 <ChevronLeft className="w-4 h-4" />
               </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={exportToExcel} className="gap-2">
+            <Button variant="outline" size="sm" disabled={periodLoading} onClick={exportToExcel} className="gap-2">
               <Download className="w-4 h-4" />
               تصدير Excel
             </Button>

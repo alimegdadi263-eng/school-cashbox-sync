@@ -8,9 +8,12 @@ import {
   ColumnAmount,
 } from "@/types/finance";
 import { useAuth } from "@/hooks/useAuth";
+import { getFinanceMonthNames, getFinancePeriod } from "@/lib/financePeriod";
 
 interface FinanceContextType {
   state: FinanceState;
+  periodLoading: boolean;
+  openPeriod: (period: string) => Promise<void>;
   addTransaction: (tx: Transaction) => void;
   updateTransaction: (tx: Transaction) => void;
   deleteTransaction: (id: string) => void;
@@ -95,7 +98,7 @@ function loadState(userId: string, month?: string, year?: string): FinanceState 
 }
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, backupStatus } = useAuth();
   const userId = user?.id || "anonymous";
   const [state, setState] = useState<FinanceState>(() => {
     const { month, year } = getPeriodForUser(userId);
@@ -103,7 +106,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   });
   const syncTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const latestStateRef = useRef(state);
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [hydratedUser, setHydratedUser] = useState<string | null>(null);
+  const isHydrated = !!user?.id && hydratedUser === user.id;
+  const emptyOpenedPeriod = useRef<FinanceState | null>(null);
+  const [switchingPeriod, setSwitchingPeriod] = useState(false);
+  const periodRequest = useRef(0);
+  const restoringBackup = backupStatus === "restoring";
+  const periodLoading = loading || !isHydrated || switchingPeriod || restoringBackup;
 
   useEffect(() => {
     latestStateRef.current = state;
@@ -122,7 +131,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Load from LAN server
-  const loadFromLan = useCallback(async (uid: string, month: string, year: string) => {
+  const loadFromLan = useCallback(async (uid: string, month: string, year: string, requireResponse = false) => {
     const lan = getElectronLan();
     if (!lan) return null;
     try {
@@ -130,7 +139,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (result?.success && result.data) {
         return result.data as FinanceState;
       }
+      if (requireResponse && !result?.success) throw new Error("Unable to read the LAN finance record");
     } catch (err) {
+      if (requireResponse) throw err;
       console.error('LAN load error:', err);
     }
     return null;
@@ -149,10 +160,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   // Reload state when user changes or month/year changes
   useEffect(() => {
-    if (loading) return;
+    periodRequest.current++;
+    setSwitchingPeriod(false);
+    if (loading || restoringBackup) {
+      setHydratedUser(null);
+      return;
+    }
 
     if (!user?.id) {
-      setIsHydrated(false);
+      setHydratedUser(null);
       setState(defaultState);
       return;
     }
@@ -161,7 +177,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     const { month, year } = getPeriodForUser(uid);
     let cancelled = false;
 
-    setIsHydrated(false);
+    setHydratedUser(null);
 
     (async () => {
       let nextState: FinanceState | null = null;
@@ -176,22 +192,24 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (!cancelled) {
         setState(nextState);
-        setIsHydrated(true);
+        setHydratedUser(uid);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [user?.id, loading, isLanMode, loadFromLan]);
+  }, [user?.id, loading, restoringBackup, isLanMode, loadFromLan]);
 
   // Save to localStorage + LAN whenever state changes
   useEffect(() => {
-    if (loading || !user?.id || !isHydrated) return;
+    if (loading || restoringBackup || !user?.id || !isHydrated) return;
+
+    saveLastPeriod(user.id, state.currentMonth, state.currentYear);
+    if (emptyOpenedPeriod.current === state) return;
 
     const key = getStorageKey(user.id, state.currentMonth, state.currentYear);
     localStorage.setItem(key, JSON.stringify(state));
-    saveLastPeriod(user.id, state.currentMonth, state.currentYear);
 
     // Also save to LAN if connected
     (async () => {
@@ -199,7 +217,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         await saveToLan(user.id, state);
       }
     })();
-  }, [state, user?.id, loading, isHydrated, isLanMode, saveToLan]);
+  }, [state, user?.id, loading, restoringBackup, isHydrated, isLanMode, saveToLan]);
 
   // Periodic sync: clients pull from server, server pulls from LAN DB (for client changes)
   useEffect(() => {
@@ -214,11 +232,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         // Both server and client modes should sync from LAN storage
         const currentState = latestStateRef.current;
         const lanData = await loadFromLan(user.id, currentState.currentMonth, currentState.currentYear);
-        if (lanData) {
+        if (lanData && latestStateRef.current === currentState) {
           const currentStr = JSON.stringify(currentState);
           const lanStr = JSON.stringify(lanData);
           if (currentStr !== lanStr) {
-            setState(lanData);
+            setState((previous) => previous === currentState ? lanData : previous);
           }
         }
       } catch {}
@@ -231,6 +249,55 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [user?.id, loading, isHydrated, loadFromLan]);
+
+  const openPeriod = async (period: string) => {
+    const months = getFinanceMonthNames(period);
+    const current = latestStateRef.current;
+    if (!user?.id || periodLoading || !months.length || getFinancePeriod(current.currentMonth, current.currentYear) === period) return;
+    const request = ++periodRequest.current;
+    const uid = user.id;
+    const year = period.slice(0, 4);
+    setSwitchingPeriod(true);
+    try {
+      const lan = await isLanMode();
+      let target: FinanceState | null = null;
+      for (const month of months) {
+        const shared = lan ? await loadFromLan(uid, month, year, true) : null;
+        const saved = shared ? null : localStorage.getItem(getStorageKey(uid, month, year));
+        if (shared || saved) {
+          const stored = shared ?? JSON.parse(saved!);
+          if (!Array.isArray(stored.transactions) || !Array.isArray(stored.openingBalances)) {
+            throw new Error("Invalid saved finance record");
+          }
+          target = { ...stored, currentMonth: month, currentYear: year };
+          break;
+        }
+      }
+      if (!target) {
+        const legacy = localStorage.getItem(`${STORAGE_KEY_PREFIX}-${uid}`);
+        if (legacy) {
+          const stored: FinanceState = JSON.parse(legacy);
+          if (getFinancePeriod(stored.currentMonth, stored.currentYear) === period &&
+            Array.isArray(stored.transactions) && Array.isArray(stored.openingBalances)) target = stored;
+        }
+      }
+      if (periodRequest.current !== request) return;
+      const next = target ?? {
+        ...defaultState,
+        schoolName: current.schoolName,
+        directorateName: current.directorateName,
+        directorName: current.directorName,
+        member1Name: current.member1Name,
+        member2Name: current.member2Name,
+        currentMonth: months[0],
+        currentYear: year,
+      };
+      emptyOpenedPeriod.current = target ? null : next;
+      setState(next);
+    } finally {
+      if (periodRequest.current === request) setSwitchingPeriod(false);
+    }
+  };
 
   const addTransaction = useCallback((tx: Transaction) => {
     setState((s) => ({ ...s, transactions: [...s.transactions, tx] }));
@@ -336,7 +403,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     <FinanceContext.Provider
       value={{
         state, addTransaction, updateTransaction, deleteTransaction,
-        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance,
+        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance, periodLoading, openPeriod,
       }}
     >
       {children}

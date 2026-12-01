@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceProvider, useFinance } from "./FinanceContext";
+import CashBook from "@/pages/CashBook";
 import { createEmptyAmounts, type FinanceState } from "@/types/finance";
 
 const authState = {
@@ -10,6 +11,10 @@ const authState = {
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => authState,
+}));
+
+vi.mock("@/components/AppLayout", () => ({
+  default: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
 
 function FinanceProbe() {
@@ -82,4 +87,38 @@ describe("FinanceProvider persistence", () => {
     expect(localStorage.getItem(storageKey)).toBe(JSON.stringify(savedState));
     expect(localStorage.getItem(periodKey)).toBe(JSON.stringify({ month: "نيسان", year: "2025" }));
   });
+});
+it("opens the saved finance record when the cash book changes months", async () => {
+  localStorage.clear();
+  authState.user = { id: "pilot-school" };
+  authState.loading = false;
+  const makeState = (month: string, date: string, description: string): FinanceState => ({
+    schoolName: "مدرسة الاختبار", directorateName: "", directorName: "", member1Name: "", member2Name: "",
+    currentMonth: month, currentYear: "2026", openingBalances: [],
+    transactions: [{
+      id: date, date, description, type: "receipt", status: "active", referenceNumber: date,
+      amounts: createEmptyAmounts(),
+    }],
+  });
+  const january = makeState("كانون الثاني", "2026-01-12", "حركة كانون الثاني");
+  const february = makeState("فبراير", "2026-02-12", "حركة شباط");
+  const januaryKey = "school-finance-data-pilot-school-كانون الثاني-2026";
+  const februaryKey = "school-finance-data-pilot-school-فبراير-2026";
+  localStorage.setItem(januaryKey, JSON.stringify(january));
+  localStorage.setItem(februaryKey, JSON.stringify(february));
+  localStorage.setItem("school-finance-last-period-pilot-school", JSON.stringify({ month: "كانون الثاني", year: "2026" }));
+
+  render(<FinanceProvider><CashBook /></FinanceProvider>);
+  await screen.findByText("حركة كانون الثاني");
+  fireEvent.click(screen.getByRole("button", { name: "التالي" }));
+  await screen.findByText("حركة شباط");
+  expect(screen.queryByText("حركة كانون الثاني")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("الفترة المالية")).toHaveValue("2026-02");
+  fireEvent.change(screen.getByLabelText("الفترة المالية"), { target: { value: "2026-01" } });
+  await screen.findByText("حركة كانون الثاني");
+  expect(localStorage.getItem(januaryKey)).toBe(JSON.stringify(january));
+  expect(localStorage.getItem(februaryKey)).toBe(JSON.stringify(february));
+  fireEvent.change(screen.getByLabelText("الفترة المالية"), { target: { value: "2026-03" } });
+  await waitFor(() => expect(screen.getByLabelText("الفترة المالية")).toHaveValue("2026-03"));
+  expect(localStorage.getItem("school-finance-data-pilot-school-آذار-2026")).toBeNull();
 });

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import AppLayout from "@/components/AppLayout";
 import { useFinance } from "@/context/FinanceContext";
+import { financeMonths } from "@/lib/financePeriod";
 import { ACCOUNT_COLUMNS, OpeningBalance } from "@/types/finance";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -60,10 +61,7 @@ export default function SettingsPage() {
     toast({ title: "تم الحفظ", description: "تم حفظ الإعدادات بنجاح" });
   };
 
-  const months = [
-    "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
-    "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول",
-  ];
+  const months = financeMonths.includes(month) ? financeMonths : [month, ...financeMonths];
 
   return (
     <AppLayout>
