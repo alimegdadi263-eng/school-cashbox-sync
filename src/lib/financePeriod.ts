@@ -19,3 +19,9 @@ export function getFinanceMonthNames(period: string) {
   const index = Number(period.slice(5)) - 1;
   return [financeMonths[index], alternateMonths[index]];
 }
+
+export function shiftFinancePeriod(monthKey: string, delta: number): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  const date = new Date(year, month - 1 + delta, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}

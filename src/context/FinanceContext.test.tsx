@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceProvider, useFinance } from "./FinanceContext";
 import CashBook from "@/pages/CashBook";
+import MonthlySummary from "@/pages/MonthlySummary";
 import { createEmptyAmounts, type FinanceState } from "@/types/finance";
 
 const authState = {
@@ -121,4 +122,21 @@ it("opens the saved finance record when the cash book changes months", async () 
   fireEvent.change(screen.getByLabelText("الفترة المالية"), { target: { value: "2026-03" } });
   await waitFor(() => expect(screen.getByLabelText("الفترة المالية")).toHaveValue("2026-03"));
   expect(localStorage.getItem("school-finance-data-pilot-school-آذار-2026")).toBeNull();
+});
+it("opens the matching finance record from the monthly summary picker", async () => {
+  localStorage.clear();
+  authState.user = { id: "summary-school" };
+  authState.loading = false;
+  const store = (month: string, name: string) => {
+    localStorage.setItem("school-finance-data-summary-school-" + month + "-2026", JSON.stringify({
+      schoolName: name, currentMonth: month, currentYear: "2026", transactions: [], openingBalances: [],
+    }));
+  };
+  store("تشرين الثاني", "سجل تشرين الثاني");
+  store("أكتوبر", "سجل تشرين الأول");
+  localStorage.setItem("school-finance-last-period-summary-school", JSON.stringify({ month: "تشرين الثاني", year: "2026" }));
+  render(<FinanceProvider><MonthlySummary /></FinanceProvider>);
+  await screen.findByText("سجل تشرين الثاني - تشرين الثاني 2026");
+  fireEvent.change(screen.getByLabelText("الفترة المالية للخلاصة"), { target: { value: "2026-10" } });
+  await screen.findByText("سجل تشرين الأول - تشرين الأول 2026");
 });

@@ -1,9 +1,11 @@
+import { timetableStorageKey } from "@/lib/timetableStorage";
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, act, waitFor } from "@testing-library/react";
 import { TimetableProvider, useTimetable } from "./TimetableContext";
 import { DAYS, Teacher } from "@/types/timetable";
 
-const STORAGE_KEY = "school_timetable_data";
+const ACCOUNT = "timetable-test";
+const STORAGE_KEY = timetableStorageKey(ACCOUNT, "school_timetable_data");
 
 /**
  * صف "الأول-أ" مجموعه 30 حصة (≤35) → يجب ألا تتجاوز الحصص السابعة (فهرس 6).
@@ -33,14 +35,14 @@ describe("سقف الحصص اليومية حسب مجموع حصص الصف", (
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ teachers: buildTeachers(), timetable: {}, periodsPerDay: 8 }));
-    localStorage.setItem("school_timetable_activity_periods", "0");
-    localStorage.setItem("school_timetable_pair_double", "1");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_activity_periods"), "0");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_pair_double"), "1");
   });
 
   it("الصف ≤35 حصة لا يتجاوز الحصة السابعة، و>35 يستخدم الثامنة للفنية/الرياضية", async () => {
     let api: any = null;
     render(
-      <TimetableProvider>
+      <TimetableProvider accountId={ACCOUNT}>
         <Harness onReady={a => { api = a; }} />
       </TimetableProvider>
     );

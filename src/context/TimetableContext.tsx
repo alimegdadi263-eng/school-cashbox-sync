@@ -1,3 +1,4 @@
+import { timetableStorageKey } from "@/lib/timetableStorage";
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import type { Teacher, ClassTimetable, TimetableCell } from "@/types/timetable";
 import { getClassKey, parseClassKey, CLASS_NAMES, SECTIONS, DAYS, MAX_PERIODS, DOUBLE_PERIOD_SUBJECTS, ACTIVITY_TEACHER_ID, ACTIVITY_SUBJECT, ACTIVITY_PERIODS, getActivityDay, isActivityCell, compareClassKeys } from "@/types/timetable";
@@ -118,14 +119,14 @@ function getElectronLanHelper() {
   return (window as any)?.electronAPI?.lan;
 }
 
-async function lanSyncSaveTimetable(data: any) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+async function lanSyncSaveTimetable(storageKey: string, data: any) {
+  localStorage.setItem(storageKey, JSON.stringify(data));
   const lan = getElectronLanHelper();
   if (!lan) return;
   try {
     const conn = await lan.isConnected();
     if (conn?.connected) {
-      await lan.setData(STORAGE_KEY, data);
+      await lan.setData(storageKey, data);
     }
   } catch {}
 }
@@ -285,7 +286,16 @@ function reconcileTimetable(tt: ClassTimetable, list: Teacher[], ppd: number, us
 }
 
 
-export function TimetableProvider({ children }: { children: React.ReactNode }) {
+export function TimetableProvider({ children, accountId = "signed-out" }: { children: React.ReactNode; accountId?: string }) {
+  return <AccountTimetableProvider key={accountId} accountId={accountId}>{children}</AccountTimetableProvider>;
+}
+
+function AccountTimetableProvider({ children, accountId }: { children: React.ReactNode; accountId: string }) {
+  const storageKey = timetableStorageKey(accountId, STORAGE_KEY);
+  const constraintsKey = timetableStorageKey(accountId, CONSTRAINTS_KEY);
+  const doubleKey = timetableStorageKey(accountId, DOUBLE_KEY);
+  const activityKey = timetableStorageKey(accountId, ACTIVITY_KEY);
+  const snapshotsKey = timetableStorageKey(accountId, SNAPSHOTS_KEY);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [timetable, setTimetableState] = useState<ClassTimetable>({});
   const [periodsPerDay, setPeriodsPerDayState] = useState(7);
@@ -297,15 +307,15 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { timetableRef.current = timetable; }, [timetable]);
   const [constraints, setConstraintsState] = useState<TimetableConstraints>(() => {
     try {
-      const raw = localStorage.getItem(CONSTRAINTS_KEY);
+      const raw = localStorage.getItem(constraintsKey);
       if (raw) return { ...DEFAULT_CONSTRAINTS, ...JSON.parse(raw) };
     } catch {}
     // ترحيل الإعدادات القديمة
     let legacy: Partial<TimetableConstraints> = {};
     try {
       legacy = {
-        pairDoubleSubjects: localStorage.getItem(DOUBLE_KEY) === "1",
-        activityPeriods: localStorage.getItem(ACTIVITY_KEY) === "1",
+        pairDoubleSubjects: localStorage.getItem(doubleKey) === "1",
+        activityPeriods: localStorage.getItem(activityKey) === "1",
       };
     } catch {}
     return { ...DEFAULT_CONSTRAINTS, ...legacy };
@@ -313,16 +323,16 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
 
   const [savedTimetables, setSavedTimetables] = useState<SavedTimetable[]>(() => {
     try {
-      const raw = localStorage.getItem(SNAPSHOTS_KEY);
+      const raw = localStorage.getItem(snapshotsKey);
       return raw ? JSON.parse(raw) : [];
     } catch { return []; }
   });
 
   const persistConstraints = (c: TimetableConstraints) => {
     try {
-      localStorage.setItem(CONSTRAINTS_KEY, JSON.stringify(c));
-      localStorage.setItem(DOUBLE_KEY, c.pairDoubleSubjects ? "1" : "0");
-      localStorage.setItem(ACTIVITY_KEY, c.activityPeriods ? "1" : "0");
+      localStorage.setItem(constraintsKey, JSON.stringify(c));
+      localStorage.setItem(doubleKey, c.pairDoubleSubjects ? "1" : "0");
+      localStorage.setItem(activityKey, c.activityPeriods ? "1" : "0");
     } catch {}
   };
 
@@ -348,12 +358,12 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
         try {
           const conn = await lan.isConnected();
           if (conn?.connected) {
-            const result = await lan.getData(STORAGE_KEY);
+            const result = await lan.getData(storageKey);
             if (result?.success && result.data) {
               setTeachers(result.data.teachers || []);
               setTimetableState(result.data.timetable || {});
               setPeriodsPerDayState(result.data.periodsPerDay || 7);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data));
+              localStorage.setItem(storageKey, JSON.stringify(result.data));
               loaded = true;
             }
           }
@@ -361,7 +371,7 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
       }
       if (!loaded) {
         try {
-          const saved = localStorage.getItem(STORAGE_KEY);
+          const saved = localStorage.getItem(storageKey);
           if (saved) {
             const data = JSON.parse(saved);
             setTeachers(data.teachers || []);
@@ -383,15 +393,15 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
       try {
         const conn = await lan.isConnected();
         if (!conn?.connected) return;
-        const result = await lan.getData(STORAGE_KEY);
+        const result = await lan.getData(storageKey);
         if (result?.success && result.data) {
-          const currentStr = localStorage.getItem(STORAGE_KEY);
+          const currentStr = localStorage.getItem(storageKey);
           const newStr = JSON.stringify(result.data);
           if (currentStr !== newStr) {
             setTeachers(result.data.teachers || []);
             setTimetableState(result.data.timetable || {});
             setPeriodsPerDayState(result.data.periodsPerDay || 7);
-            localStorage.setItem(STORAGE_KEY, newStr);
+            localStorage.setItem(storageKey, newStr);
           }
         }
       } catch {}
@@ -401,7 +411,7 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
 
   const save = useCallback((t: Teacher[], tt: ClassTimetable, ppd: number) => {
     const data = { teachers: t, timetable: tt, periodsPerDay: ppd };
-    lanSyncSaveTimetable(data);
+    lanSyncSaveTimetable(storageKey, data);
   }, []);
 
   /**
@@ -612,7 +622,7 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
     };
     setSavedTimetables(prev => {
       const next = [snap, ...prev].slice(0, 30);
-      try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next)); } catch {}
+      try { localStorage.setItem(snapshotsKey, JSON.stringify(next)); } catch {}
       return next;
     });
   };
@@ -631,7 +641,7 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
   const deleteSavedTimetable = (id: string) => {
     setSavedTimetables(prev => {
       const next = prev.filter(s => s.id !== id);
-      try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next)); } catch {}
+      try { localStorage.setItem(snapshotsKey, JSON.stringify(next)); } catch {}
       return next;
     });
   };
@@ -660,7 +670,7 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
         } as SavedTimetable;
       });
       const next = [...incoming, ...prev].slice(0, 30);
-      try { localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next)); } catch {}
+      try { localStorage.setItem(snapshotsKey, JSON.stringify(next)); } catch {}
       return next;
     });
     return added;

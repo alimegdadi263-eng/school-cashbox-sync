@@ -1,4 +1,3 @@
-import { useState } from "react";
 import AppLayout from "@/components/AppLayout";
 import { useFinance } from "@/context/FinanceContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -6,18 +5,26 @@ import { Button } from "@/components/ui/button";
 import { FileDown, Download, ChevronRight, ChevronLeft } from "lucide-react";
 import { generateMonthlySummaryDocx } from "@/lib/generateMonthlySummaryDocx";
 import { exportMonthlySummaryExcel } from "@/lib/exportMonthlySummaryExcel";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { ARABIC_MONTHS, SUMMARY_ROWS, getAccountMonthData, splitDinarFils } from "@/lib/monthlySummaryUtils";
 
-export default function MonthlySummary() {
-  const { state } = useFinance();
-  const { toast } = useToast();
-  const [selectedMonth, setSelectedMonth] = useState(state.currentMonth);
-  const [selectedYear, setSelectedYear] = useState(state.currentYear || new Date().getFullYear().toString());
+import { getFinancePeriod, getFinanceMonthNames, shiftFinancePeriod } from "@/lib/financePeriod";
 
-  const monthIndex = ARABIC_MONTHS.indexOf(selectedMonth);
+export default function MonthlySummary() {
+  const { state, openPeriod, periodLoading } = useFinance();
+  const { toast } = useToast();
+  const period = getFinancePeriod(state.currentMonth, state.currentYear) || new Date().toISOString().slice(0, 7);
+  const selectedYear = period.slice(0, 4);
+  const monthIndex = Number(period.slice(5)) - 1;
+  const selectedMonth = ARABIC_MONTHS[monthIndex];
+
+  const changePeriod = (value: string) => {
+    if (!getFinanceMonthNames(value).length) return;
+    void openPeriod(value).catch(() => {
+      toast({ title: "تعذر فتح الفترة المالية", variant: "destructive" });
+    });
+  };
 
   const allData = SUMMARY_ROWS.map(row => ({
     ...row,
@@ -77,33 +84,20 @@ export default function MonthlySummary() {
           </div>
           <div className="flex gap-2 items-center flex-wrap">
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSelectedYear(String(Number(selectedYear) - 1))}>
-                <ChevronRight className="h-4 w-4" />
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => changePeriod(shiftFinancePeriod(period, -1))}>
+                <ChevronRight className="h-4 w-4" /> السابق
               </Button>
-              <Input
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
-                className="w-[80px] h-8 text-center text-sm"
-              />
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSelectedYear(String(Number(selectedYear) + 1))}>
-                <ChevronLeft className="h-4 w-4" />
+              <Input type="month" aria-label="الفترة المالية للخلاصة" value={period}
+                disabled={periodLoading} onChange={(event) => changePeriod(event.target.value)} className="w-40" />
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => changePeriod(shiftFinancePeriod(period, 1))}>
+                التالي <ChevronLeft className="h-4 w-4" />
               </Button>
             </div>
-            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="اختر الشهر" />
-              </SelectTrigger>
-              <SelectContent>
-                {ARABIC_MONTHS.map((m) => (
-                  <SelectItem key={m} value={m}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" onClick={handleExportExcel} className="gap-2">
+            <Button variant="outline" disabled={periodLoading} onClick={handleExportExcel} className="gap-2">
               <Download className="h-4 w-4" />
               تصدير Excel
             </Button>
-            <Button onClick={() => void handleExportWord()} className="gap-2">
+            <Button disabled={periodLoading} onClick={() => void handleExportWord()} className="gap-2">
               <FileDown className="h-4 w-4" />
               تصدير Word
             </Button>

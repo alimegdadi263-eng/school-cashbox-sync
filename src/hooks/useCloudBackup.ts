@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { canBackUpTimetableKey } from "@/lib/timetableStorage";
 
 /**
  * النسخ الاحتياطي السحابي التلقائي
@@ -27,6 +28,15 @@ function shouldSync(key: string) {
   return !SKIP_PREFIXES.some((p) => key.toLowerCase().startsWith(p.toLowerCase()));
 }
 
+function isFinanceBackup(key: string) {
+  return /^school-finance-(?:data|last-period)-/.test(key);
+}
+
+function ownsBackupKey(key: string, uid: string) {
+  const financeOwner = /^school-finance-(?:data|last-period)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:-|$)/i.exec(key)?.[1];
+  return (!financeOwner || financeOwner.toLowerCase() === uid.toLowerCase()) && canBackUpTimetableKey(key, uid);
+}
+
 function localStamp(key: string): number {
   const raw = localStorage.getItem(LOCAL_STAMP_PREFIX + key);
   return raw ? Number(raw) || 0 : 0;
@@ -46,13 +56,16 @@ function patchLocalStorage(onChange: (key: string) => void) {
   if (proto.__cloudPatched) return () => {};
   const originalSet = proto.setItem;
   const originalRemove = proto.removeItem;
+  const originalGet = proto.getItem;
   proto.setItem = function (key: string, value: string) {
+    const changed = originalGet.call(this, key) !== String(value);
     originalSet.call(this, key, value);
-    if (this === window.localStorage && shouldSync(key)) onChange(key);
+    if (changed && this === window.localStorage && shouldSync(key)) onChange(key);
   };
   proto.removeItem = function (key: string) {
+    const existed = originalGet.call(this, key) !== null;
     originalRemove.call(this, key);
-    if (this === window.localStorage && shouldSync(key)) onChange(key);
+    if (existed && this === window.localStorage && shouldSync(key)) onChange(key);
   };
   proto.__cloudPatched = true;
   return () => {
@@ -70,10 +83,15 @@ export function useCloudBackup(userId: string | null) {
   const pendingRef = useRef<Set<string>>(new Set());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readyRef = useRef(false);
+  const accountRef = useRef<string | null>(null);
+  const financeRevisions = useRef(new Map<string, string>());
+  const financeWrite = useRef<Promise<void>>(Promise.resolve());
+  const retryRestore = useRef<(() => Promise<void>) | null>(null);
 
   // رفع المفاتيح المعلّقة إلى السحابة
   const flush = useRef(async (uid: string) => {
-    const keys = Array.from(pendingRef.current);
+    if (!readyRef.current || accountRef.current !== uid) return;
+    const keys = Array.from(pendingRef.current).filter((key) => ownsBackupKey(key, uid));
     pendingRef.current.clear();
     if (!keys.length) return;
     const rows = keys.map((key) => {
@@ -90,27 +108,52 @@ export function useCloudBackup(userId: string | null) {
     });
     try {
       setStatus("saving");
-      const { error } = await supabase.from("user_backups").upsert(rows, { onConflict: "user_id,data_key" });
-      if (error) throw error;
+      const ordinary = rows.filter((row) => !isFinanceBackup(row.data_key));
+      if (ordinary.length) {
+        const { error } = await supabase.from("user_backups").upsert(ordinary, { onConflict: "user_id,data_key" });
+        if (error) throw error;
+      }
+      const writeFinance = financeWrite.current.then(async () => {
+        for (const row of rows.filter((candidate) => isFinanceBackup(candidate.data_key))) {
+          if (accountRef.current !== uid) return;
+          const revision = financeRevisions.current.get(row.data_key);
+          const table = supabase.from("user_backups");
+          const result = revision
+            ? await table.update({ value: row.value }).eq("user_id", uid).eq("data_key", row.data_key)
+                .eq("updated_at", revision).select("updated_at").maybeSingle()
+            : await table.insert(row).select("updated_at").single();
+          if (result.error || !result.data) throw result.error ?? new Error("Finance backup changed on another device");
+          if (accountRef.current !== uid) return;
+          financeRevisions.current.set(row.data_key, result.data.updated_at);
+          setLocalStamp(row.data_key, new Date(result.data.updated_at).getTime());
+        }
+      });
+      financeWrite.current = writeFinance.catch(() => {});
+      await writeFinance;
+      if (accountRef.current !== uid) return;
       const now = Date.now();
-      keys.forEach((k) => setLocalStamp(k, now));
+      ordinary.forEach((row) => setLocalStamp(row.data_key, now));
       setLastSyncedAt(new Date(now));
       setStatus("saved");
     } catch (e) {
       console.error("cloud backup push error", e);
+      if (accountRef.current !== uid) return;
       keys.forEach((k) => pendingRef.current.add(k));
       setStatus("error");
     }
   }).current;
 
   useEffect(() => {
-    if (!userId) {
-      readyRef.current = false;
-      return;
-    }
+    accountRef.current = userId;
+    readyRef.current = false;
+    pendingRef.current.clear();
+    financeRevisions.current = new Map();
+    if (!userId) return;
     let cancelled = false;
+    let restoring = false;
 
     const queue = (key: string) => {
+      if (!ownsBackupKey(key, userId)) return;
       if (!readyRef.current) return;
       pendingRef.current.add(key);
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -120,6 +163,8 @@ export function useCloudBackup(userId: string | null) {
     const unpatch = patchLocalStorage(queue);
 
     const restore = async () => {
+      if (restoring || cancelled) return;
+      restoring = true;
       setStatus("restoring");
       try {
         const { data, error } = await supabase
@@ -132,7 +177,8 @@ export function useCloudBackup(userId: string | null) {
         let changed = 0;
         for (const row of data || []) {
           const key = row.data_key as string;
-          if (!shouldSync(key)) continue;
+          if (!shouldSync(key) || !ownsBackupKey(key, userId)) continue;
+          if (isFinanceBackup(key)) financeRevisions.current.set(key, row.updated_at);
           const remoteTs = new Date(row.updated_at as string).getTime();
           const current = localStorage.getItem(key);
           const remoteValue = row.value == null ? null : JSON.stringify(row.value);
@@ -149,7 +195,7 @@ export function useCloudBackup(userId: string | null) {
         const remoteKeys = new Set((data || []).map((r) => r.data_key as string));
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
-          if (!key || !shouldSync(key) || remoteKeys.has(key)) continue;
+          if (!key || !shouldSync(key) || !ownsBackupKey(key, userId) || remoteKeys.has(key)) continue;
           pendingRef.current.add(key);
         }
 
@@ -167,11 +213,16 @@ export function useCloudBackup(userId: string | null) {
         }
       } catch (e) {
         console.error("cloud backup restore error", e);
-        readyRef.current = true;
-        setStatus("error");
+        if (!cancelled) {
+          readyRef.current = false;
+          setStatus("error");
+        }
+      } finally {
+        restoring = false;
       }
     };
 
+    retryRestore.current = restore;
     void restore();
 
     const onBeforeUnload = () => {
@@ -181,6 +232,9 @@ export function useCloudBackup(userId: string | null) {
 
     return () => {
       cancelled = true;
+      accountRef.current = null;
+      retryRestore.current = null;
+      readyRef.current = false;
       window.removeEventListener("beforeunload", onBeforeUnload);
       if (timerRef.current) clearTimeout(timerRef.current);
       unpatch();
@@ -190,9 +244,13 @@ export function useCloudBackup(userId: string | null) {
   /** رفع فوري لكل البيانات (يُستخدم قبل تسجيل الخروج أو عند الضغط على "حفظ الآن") */
   const backupNow = async () => {
     if (!userId) return;
+    if (!readyRef.current) {
+      await retryRestore.current?.();
+      if (!readyRef.current) return;
+    }
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && shouldSync(key)) pendingRef.current.add(key);
+      if (key && !isFinanceBackup(key) && shouldSync(key) && ownsBackupKey(key, userId)) pendingRef.current.add(key);
     }
     await flush(userId);
   };

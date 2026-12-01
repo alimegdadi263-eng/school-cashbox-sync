@@ -1,9 +1,11 @@
+import { timetableStorageKey } from "@/lib/timetableStorage";
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, act, waitFor } from "@testing-library/react";
 import { TimetableProvider, useTimetable } from "./TimetableContext";
 import { ACTIVITY_TEACHER_ID, DAYS, ACTIVITY_PERIODS, DOUBLE_PERIOD_SUBJECTS, getActivityDay, getClassKey, parseClassKey, Teacher } from "@/types/timetable";
 
-const STORAGE_KEY = "school_timetable_data";
+const ACCOUNT = "timetable-test";
+const STORAGE_KEY = timetableStorageKey(ACCOUNT, "school_timetable_data");
 /** الصفوف التي لها معلم نشاط فعلي */
 const ACTIVITY_CLASSES = ["الأول-أ", "الخامس-ب", "الثامن-أ"];
 
@@ -61,14 +63,14 @@ describe("توليد الجدول: حصص النشاط والحصص المزدو
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ teachers: buildTeachers(), timetable: {}, periodsPerDay: 7 }));
-    localStorage.setItem("school_timetable_activity_periods", "1");
-    localStorage.setItem("school_timetable_pair_double", "1");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_activity_periods"), "1");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_pair_double"), "1");
   });
 
   it("النشاط: الثانية والثالثة متتاليتان لنفس المعلم/المادة في يوم الصف، والمزدوجة متتالية", async () => {
     let api: any = null;
     render(
-      <TimetableProvider>
+      <TimetableProvider accountId={ACCOUNT}>
         <Harness onReady={a => { api = a; }} />
       </TimetableProvider>
     );

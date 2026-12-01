@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth";
+import { timetableStorageKey } from "@/lib/timetableStorage";
 import { useState, useEffect } from "react";
 import { useTimetable } from "@/context/TimetableContext";
 import type { Teacher, SubjectAssignment, BlockedPeriod } from "@/types/timetable";
@@ -18,6 +20,9 @@ import { parseFullTimetableGrid } from "@/lib/importTimetableGrid";
 const CUSTOM_SUBJECTS_KEY = "school_custom_subjects";
 
 export default function TeacherManager() {
+  const { user } = useAuth();
+  const customSubjectsKey = timetableStorageKey(user?.id ?? "signed-out", CUSTOM_SUBJECTS_KEY);
+  const branchesKey = timetableStorageKey(user?.id ?? "signed-out", "school_saved_branches");
   const { teachers, addTeacher, addTeachers, importTeachersAndGenerate, importFullTimetable, updateTeacher, removeTeacher, periodsPerDay } = useTimetable();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
@@ -34,7 +39,7 @@ export default function TeacherManager() {
   const [customSubjectInput, setCustomSubjectInput] = useState("");
   const [savedBranches, setSavedBranches] = useState<string[]>(() => {
     try {
-      const s = localStorage.getItem("school_saved_branches");
+      const s = localStorage.getItem(branchesKey);
       return s ? JSON.parse(s) : [];
     } catch { return []; }
   });
@@ -43,7 +48,7 @@ export default function TeacherManager() {
   // Load custom subjects from localStorage
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(CUSTOM_SUBJECTS_KEY);
+      const saved = localStorage.getItem(customSubjectsKey);
       if (saved) setCustomSubjects(JSON.parse(saved));
     } catch {}
   }, []);
@@ -59,7 +64,7 @@ export default function TeacherManager() {
     }
     const updated = [...customSubjects, trimmed];
     setCustomSubjects(updated);
-    localStorage.setItem(CUSTOM_SUBJECTS_KEY, JSON.stringify(updated));
+    localStorage.setItem(customSubjectsKey, JSON.stringify(updated));
     setNewSubject(trimmed);
     setCustomSubjectInput("");
     toast({ title: `تمت إضافة المادة: ${trimmed}` });
@@ -300,7 +305,7 @@ export default function TeacherManager() {
         if (newSubjects.size > 0) {
           const updatedCustom = [...customSubjects, ...Array.from(newSubjects)];
           setCustomSubjects(updatedCustom);
-          localStorage.setItem(CUSTOM_SUBJECTS_KEY, JSON.stringify(updatedCustom));
+          localStorage.setItem(customSubjectsKey, JSON.stringify(updatedCustom));
         }
         importFullTimetable(full.teachers, full.timetable, full.periodsPerDay);
         toast({
@@ -436,7 +441,7 @@ export default function TeacherManager() {
       if (newSubjectsSet.size > 0) {
         const updatedCustom = [...customSubjects, ...Array.from(newSubjectsSet)];
         setCustomSubjects(updatedCustom);
-        localStorage.setItem(CUSTOM_SUBJECTS_KEY, JSON.stringify(updatedCustom));
+        localStorage.setItem(customSubjectsKey, JSON.stringify(updatedCustom));
       }
 
       if (imported.length === 0) {
@@ -724,7 +729,7 @@ export default function TeacherManager() {
                           if (trimmed && !savedBranches.includes(trimmed)) {
                             const updated = [...savedBranches, trimmed];
                             setSavedBranches(updated);
-                            localStorage.setItem("school_saved_branches", JSON.stringify(updated));
+                            localStorage.setItem(branchesKey, JSON.stringify(updated));
                           }
                         }}
                         placeholder="ادخل اسم الحقل"

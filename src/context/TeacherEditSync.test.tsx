@@ -1,9 +1,11 @@
+import { timetableStorageKey } from "@/lib/timetableStorage";
 import { describe, it, expect } from "vitest";
 import { render, act, waitFor } from "@testing-library/react";
 import { TimetableProvider, useTimetable } from "@/context/TimetableContext";
 import { DAYS, ACTIVITY_PERIODS, ACTIVITY_SUBJECT, getActivityDay, parseClassKey, isActivityCell, Teacher } from "@/types/timetable";
 
-const STORAGE_KEY = "school_timetable_data";
+const ACCOUNT = "timetable-test";
+const STORAGE_KEY = timetableStorageKey(ACCOUNT, "school_timetable_data");
 
 function buildTeachers(): Teacher[] {
   const classes = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"];
@@ -85,9 +87,9 @@ describe("تعديل المعلمين والأنصبة بعد التوليد", (
   it("إضافة معلمين وتعديل نصاب: الجدول يتحدّث فوراً بلا تعارضات ومع بقاء النشاط", async () => {
     localStorage.clear();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ teachers: buildTeachers(), timetable: {}, periodsPerDay: 7 }));
-    localStorage.setItem("school_timetable_activity_periods", "1");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_activity_periods"), "1");
     let api: any = null;
-    render(<TimetableProvider><Harness onReady={(a: any) => { api = a; }} /></TimetableProvider>);
+    render(<TimetableProvider accountId={ACCOUNT}><Harness onReady={(a: any) => { api = a; }} /></TimetableProvider>);
     await waitFor(() => expect(api.teachers.length).toBeGreaterThan(0));
     await act(async () => { api.generateTimetable(); });
     await waitFor(() => expect(Object.keys(api.timetable).length).toBeGreaterThan(0));
@@ -129,9 +131,9 @@ describe("تعديل المعلمين والأنصبة بعد التوليد", (
   it("استيراد جدول المباحث يعيد بناء الملحفة من البيانات المستوردة", async () => {
     localStorage.clear();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ teachers: [], timetable: {}, periodsPerDay: 7 }));
-    localStorage.setItem("school_timetable_activity_periods", "1");
+    localStorage.setItem(timetableStorageKey(ACCOUNT, "school_timetable_activity_periods"), "1");
     let api: any = null;
-    render(<TimetableProvider><Harness onReady={(a: any) => { api = a; }} /></TimetableProvider>);
+    render(<TimetableProvider accountId={ACCOUNT}><Harness onReady={(a: any) => { api = a; }} /></TimetableProvider>);
     await waitFor(() => expect(api).toBeTruthy());
 
     const imported = buildTeachers();

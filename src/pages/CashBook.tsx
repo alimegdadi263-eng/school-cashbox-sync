@@ -10,7 +10,7 @@ import { fillJournalVoucher, fillPaymentVoucher } from "@/lib/fillDocxTemplate";
 import ExcelJS from "exceljs";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { financeMonths, getFinancePeriod, getFinanceMonthNames } from "@/lib/financePeriod";
+import { financeMonths, getFinancePeriod, getFinanceMonthNames, shiftFinancePeriod } from "@/lib/financePeriod";
 
 function getTransactionMonthKey(date: string): string {
   return date.slice(0, 7);
@@ -20,12 +20,6 @@ function getMonthLabel(monthKey: string): string {
   const [year, month] = monthKey.split("-");
   const monthName = financeMonths[Math.max(0, Math.min(11, Number(month) - 1))] || month;
   return `${monthName} ${year}`;
-}
-
-function shiftMonthKey(monthKey: string, delta: number): string {
-  const [year, month] = monthKey.split("-").map(Number);
-  const date = new Date(year, month - 1 + delta, 1);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function isMonthKey(value: string): boolean {
@@ -300,7 +294,7 @@ export default function CashBook() {
           </div>
           <div className="flex gap-3 items-center flex-wrap">
             <div className="flex gap-2 items-center">
-              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, -1))}>
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftFinancePeriod(selectedMonth, -1))}>
                 <ChevronRight className="w-4 h-4" />
                 السابق
               </Button>
@@ -314,7 +308,7 @@ export default function CashBook() {
                 }}
                 className="w-40"
               />
-              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, 1))}>
+              <Button variant="outline" size="sm" disabled={periodLoading} onClick={() => setSelectedMonth(shiftFinancePeriod(selectedMonth, 1))}>
                 التالي
                 <ChevronLeft className="w-4 h-4" />
               </Button>

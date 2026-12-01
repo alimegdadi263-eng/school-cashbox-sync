@@ -85,6 +85,14 @@ function SchoolApplication({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function TimetableForCurrentAccount({ children }: { children: React.ReactNode }) {
+  const { user, backupStatus } = useAuth();
+  if (user && backupStatus === "restoring") {
+    return <div className="min-h-screen grid place-items-center text-muted-foreground">جارٍ استعادة بيانات الحساب…</div>;
+  }
+  return <TimetableProvider accountId={user?.id}>{children}</TimetableProvider>;
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -92,7 +100,7 @@ const App = () => (
         <SchoolApplication>
         <NetworkProvider>
         <FinanceProvider>
-          <TimetableProvider>
+          <TimetableForCurrentAccount>
           <Toaster />
           <Sonner />
           <UpdateNotification />
@@ -119,7 +127,7 @@ const App = () => (
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Router>
-          </TimetableProvider>
+          </TimetableForCurrentAccount>
         </FinanceProvider>
         </NetworkProvider>
         </SchoolApplication>
