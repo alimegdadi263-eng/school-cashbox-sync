@@ -1,12 +1,13 @@
 {
   "name": "vite_react_shadcn_ts",
   "private": true,
-  "version": "3.0.61",
+  "version": "3.0.62",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:directorate": "vite build --mode directorate",
     "build:dev": "vite build --mode development",
     "build:electron": "vite build --base ./",
     "lint": "eslint .",

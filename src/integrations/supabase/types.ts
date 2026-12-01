@@ -14,6 +14,39 @@ export type Database = {
   }
   public: {
     Tables: {
+      school_section_access: {
+        Row: { user_id: string; sections: string[] }
+        Insert: { user_id: string; sections?: string[] }
+        Update: { sections?: string[] }
+        Relationships: []
+      }
+      inventory_members: {
+        Row: { user_id: string; school_code: string | null; directorate_code: string | null }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      inventory_schools: {
+        Row: { code: string; name: string; directorate_code: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      inventory_reports: {
+        Row: {
+          id: string
+          school_code: string
+          sender_id: string
+          kind: "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message"
+          parent_id: string | null
+          note: string
+          items: Json
+          created_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       active_sessions: {
         Row: {
           created_at: string
@@ -139,6 +172,22 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      list_inventory_admin: { Args: Record<PropertyKey, never>; Returns: Json }
+      save_inventory_admin: {
+        Args: { action: string; code: string; account_id?: string; school_name?: string; directorate?: string }
+        Returns: undefined
+      }
+      send_inventory_report: {
+        Args: {
+          report_id: string
+          target_school: string
+          report_kind: string
+          report_note: string
+          report_items: Json
+          reply_to?: string
+        }
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

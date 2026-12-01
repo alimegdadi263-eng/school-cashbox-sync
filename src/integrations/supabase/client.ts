@@ -12,6 +12,7 @@ const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     storage: brokeredPreviewStorage(),
+    ...(window.location.pathname.endsWith("/directorate.html") ? { storageKey: "sb-school-inventory-directorate-auth" } : {}),
     persistSession: true,
     autoRefreshToken: true,
   }

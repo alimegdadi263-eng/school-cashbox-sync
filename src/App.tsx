@@ -2,11 +2,13 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { FinanceProvider } from "@/context/FinanceContext";
 import { NetworkProvider, useNetwork } from "@/context/NetworkContext";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import Index from "./pages/Index";
+import { canOpenSchoolPath } from "@/lib/schoolSections";
 import CashBook from "./pages/CashBook";
 import TransactionPage from "./pages/TransactionPage";
 import MonthlySummary from "./pages/MonthlySummary";
@@ -36,14 +38,21 @@ const isDesktopApp =
 const Router = isDesktopApp ? HashRouter : BrowserRouter;
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) {
-  const { user, loading, isActive, isAdmin } = useAuth();
+  const { user, loading, isActive, isAdmin, schoolSections } = useAuth();
+  const { pathname } = useLocation();
   const { state: networkState } = useNetwork();
   if (loading) return <div className="min-h-screen flex items-center justify-center text-muted-foreground">جاري التحميل...</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (!isAdmin && !isActive) return <SubscriptionExpired />;
+  if (!isAdmin && !canOpenSchoolPath(pathname, schoolSections)) {
+    const destination = networkState.mode === "client" && networkState.clientRole === "assistant" ? "/committees" : "/secretary";
+    return <Navigate to={destination} replace />;
+  }
   // If connected as LAN client, restrict access based on role
   if (networkState.mode === "client" && networkState.clientRole && allowedRoles) {
-    if (!allowedRoles.includes(networkState.clientRole)) return <Navigate to={networkState.clientRole === "secretary" ? "/secretary" : "/timetable"} replace />;
+    if (!allowedRoles.includes(networkState.clientRole)) {
+      return <Navigate to={networkState.clientRole === "secretary" ? "/secretary" : "/committees"} replace />;
+    }
   }
   return <>{children}</>;
 }
@@ -63,10 +72,24 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function SchoolApplication({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (user?.app_metadata.inventory_directorate === true) return (
+    <main dir="rtl" className="mx-auto max-w-lg space-y-4 p-6 text-right">
+      <h1 className="text-xl font-bold">جرد المدارس</h1>
+      <p>استخدم بوابة المديرية للدخول بهذا الحساب.</p>
+      <a className="underline" href="./directorate.html">فتح بوابة المديرية</a>
+      <button className="block underline" onClick={() => void supabase.auth.signOut({ scope: "local" })}>تسجيل الخروج</button>
+    </main>
+  );
+  return <>{children}</>;
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AuthProvider>
+        <SchoolApplication>
         <NetworkProvider>
         <FinanceProvider>
           <TimetableProvider>
@@ -99,6 +122,7 @@ const App = () => (
           </TimetableProvider>
         </FinanceProvider>
         </NetworkProvider>
+        </SchoolApplication>
       </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>

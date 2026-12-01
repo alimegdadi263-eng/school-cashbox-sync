@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
+import InventoryExchange from "@/components/InventoryExchange";
+import type { InventoryLine } from "@/lib/inventoryExchange";
 import TeacherAbsenceTracker from "@/components/TeacherAbsenceTracker";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinance } from "@/context/FinanceContext";
@@ -103,6 +105,7 @@ const INVENTORY_CATEGORIES = [
   { id: "biology_lab", label: "مختبر الأحياء", icon: "🔬" },
   { id: "chemistry_lab", label: "مختبر الكيمياء", icon: "🧪" },
   { id: "textbooks", label: "الكتب المدرسية", icon: "📚" },
+  { id: "other", label: "مواد أخرى", icon: "📦" },
 ];
 
 interface InventoryRecord {
@@ -214,6 +217,46 @@ function loadInventory(userId: string, category: string): InventoryItem[] {
     });
   } catch {
     return [];
+  }
+}
+
+async function collectInventoryReport(userId: string): Promise<InventoryLine[]> {
+  try {
+    const lan = getElectronLanHelper();
+    const connection = await lan?.isConnected();
+    const connectedClient = connection?.connected && connection?.mode === "client";
+    const byCategory = await Promise.all(INVENTORY_CATEGORIES.map(async ({ id }) => {
+      const key = `${STORAGE_KEY_PREFIX}${userId}_${id}`;
+      const saved = localStorage.getItem(key);
+      const local = saved === null ? [] : JSON.parse(saved);
+      if (!Array.isArray(local)) throw new Error("Invalid local inventory");
+      const shared = connectedClient ? await lan.getData(key) : null;
+      if (connectedClient && (!shared?.success || (shared.data != null && !Array.isArray(shared.data)))) {
+        throw new Error("Unable to read shared inventory");
+      }
+      const records = Array.isArray(shared?.data) ? shared.data : local;
+      return records.filter((item) => String(item.itemName ?? "").trim()).map((item) => ({
+        category: id,
+        name: String(item.itemName).trim(),
+        balance: Number(item.actualBalance ?? item.quantity ?? 0),
+        existing: Number(item.existing ?? item.quantity ?? 0),
+        shortage: Number(item.shortage ?? 0),
+        surplus: Number(item.surplus ?? 0),
+        disposal: Number(item.disposalQuantity ?? 0),
+      }));
+    }));
+    const rows = byCategory.flat();
+    if (rows.some((row) => row.name.length > 250 ||
+      [row.balance, row.existing, row.shortage, row.surplus, row.disposal].some(
+        (quantity) => !Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000_000,
+      ))) {
+      throw new Error("Invalid inventory quantities");
+    }
+    return rows;
+  } catch {
+    const error = new Error("تعذر تجهيز الجرد. راجع أسماء المواد والكميات واتصال الشبكة المدرسية.");
+    error.name = "InventoryReadError";
+    throw error;
   }
 }
 
@@ -2134,11 +2177,12 @@ export default function SecretaryPage() {
         </div>
 
         <Tabs value={mainTab} onValueChange={setMainTab}>
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="flex h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="inventory">📦 الجرد</TabsTrigger>
             <TabsTrigger value="disposal">🗑️ الإتلاف</TabsTrigger>
             <TabsTrigger value="absence">📋 الغياب</TabsTrigger>
             <TabsTrigger value="forms">📄 النماذج</TabsTrigger>
+            <TabsTrigger value="inventory-exchange">تقارير المديرية</TabsTrigger>
           </TabsList>
 
           <TabsContent value="inventory" className="mt-4">
@@ -2164,6 +2208,14 @@ export default function SecretaryPage() {
                 </TabsContent>
               ))}
             </Tabs>
+          </TabsContent>
+
+          <TabsContent value="inventory-exchange" forceMount className="mt-4 data-[state=inactive]:hidden">
+            {user && <InventoryExchange
+              key={user.id}
+              userId={user.id}
+              collectInventory={() => collectInventoryReport(user.id)}
+            />}
           </TabsContent>
 
           <TabsContent value="disposal" className="mt-4">

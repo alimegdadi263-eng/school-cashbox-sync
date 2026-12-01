@@ -17,7 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
  * ملاحظة: لا تُرفع مفاتيح الجلسة أو كلمات المرور أو معرّف الجهاز.
  */
 
-const SKIP_PREFIXES = ["sb-", "supabase.", "app_device_id", "ajyal_creds", "AJYAL_CREDS"];
+const SKIP_PREFIXES = ["sb-", "supabase.", "inventory-exchange-", "app_device_id", "ajyal_creds", "AJYAL_CREDS"];
 const LOCAL_STAMP_PREFIX = "__cloud_stamp__";
 const PUSH_DEBOUNCE_MS = 2000;
 

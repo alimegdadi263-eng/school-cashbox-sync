@@ -12,6 +12,7 @@ interface AuthContextType {
   isActive: boolean;
   subscriptionExpiresAt: string | null;
   userRole: string | null;
+  schoolSections: string[];
   schoolName: string;
   backupStatus: CloudBackupStatus;
   lastBackupAt: Date | null;
@@ -31,11 +32,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [userRole, setUserRole] = useState<string | null>(null);
   const [schoolName, setSchoolName] = useState("");
 
+  const [sectionAccess, setSectionAccess] = useState<{ userId: string; sections: string[] } | null>(null);
+  const schoolSections = sectionAccess && sectionAccess.userId === user?.id ? sectionAccess.sections : [];
+
   useEffect(() => {
     let isMounted = true;
 
     const resetUserState = () => {
       if (!isMounted) return;
+      setSectionAccess(null);
       setUserRole(null);
       setIsAdmin(false);
       setIsActive(true);
@@ -45,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const loadUserData = async (userId: string) => {
       try {
-        const [roleRes, profileRes] = await Promise.all([
+        const [roleRes, profileRes, sectionsRes] = await Promise.all([
           supabase
             .from("user_roles")
             .select("role")
@@ -56,11 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .select("school_name, is_active, subscription_expires_at")
             .eq("id", userId)
             .maybeSingle(),
+          supabase.from("school_section_access").select("sections").eq("user_id", userId).maybeSingle(),
         ]);
 
         if (!isMounted) return;
 
         const role = roleRes.data?.role || null;
+        setSectionAccess({ userId, sections: sectionsRes.data?.sections ?? [] });
         setUserRole(role);
         setIsAdmin(role === "admin");
         setIsActive(role === "admin" ? true : (profileRes.data?.is_active ?? true));
@@ -111,10 +118,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // نبضة الجلسة: تسجيل هذا الجهاز كجلسة نشطة للحساب الحالي
-  useSessionPresence(user?.id ?? null);
+  const schoolUserId = user?.app_metadata.inventory_directorate === true ? null : user?.id ?? null;
+  useSessionPresence(schoolUserId);
 
   // النسخ الاحتياطي السحابي: استعادة العمل عند الدخول وحفظه تلقائياً أثناء العمل
-  const { status: backupStatus, lastSyncedAt: lastBackupAt, backupNow } = useCloudBackup(user?.id ?? null);
+  const { status: backupStatus, lastSyncedAt: lastBackupAt, backupNow } = useCloudBackup(schoolUserId);
 
   const signOut = async () => {
     // حفظ آخر نسخة قبل الخروج حتى لا يضيع أي عمل
@@ -128,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, isAdmin, isActive, subscriptionExpiresAt, userRole, schoolName, backupStatus, lastBackupAt, backupNow, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, isAdmin, isActive, subscriptionExpiresAt, userRole, schoolSections, schoolName, backupStatus, lastBackupAt, backupNow, signOut }}>
       {children}
     </AuthContext.Provider>
   );

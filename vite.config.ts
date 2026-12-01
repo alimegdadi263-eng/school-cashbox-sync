@@ -13,6 +13,16 @@ const FALLBACK_PROJECT_ID = "jsglrvtlafynkdqbfyos";
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   base: "./",
+  publicDir: mode === "directorate" ? false : "public",
+  build: {
+    outDir: mode === "directorate" ? "dist-directorate" : "dist",
+    rollupOptions: {
+      input: {
+        ...(mode === "directorate" ? {} : { school: path.resolve(__dirname, "index.html") }),
+        directorate: path.resolve(__dirname, "directorate.html"),
+      },
+    },
+  },
   server: {
     host: "::",
     port: 8080,
@@ -28,8 +38,8 @@ export default defineConfig(({ mode }) => ({
   },
   define: {
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(APP_VERSION),
-    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(process.env.VITE_SUPABASE_URL ?? FALLBACK_BACKEND_URL),
-    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? FALLBACK_PUBLISHABLE_KEY),
-    "import.meta.env.VITE_SUPABASE_PROJECT_ID": JSON.stringify(process.env.VITE_SUPABASE_PROJECT_ID ?? FALLBACK_PROJECT_ID),
+    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(process.env.VITE_SUPABASE_URL || FALLBACK_BACKEND_URL),
+    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(process.env.VITE_SUPABASE_PUBLISHABLE_KEY || FALLBACK_PUBLISHABLE_KEY),
+    "import.meta.env.VITE_SUPABASE_PROJECT_ID": JSON.stringify(process.env.VITE_SUPABASE_PROJECT_ID || FALLBACK_PROJECT_ID),
   },
 }));

@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { UserPlus, Users, ShieldCheck, ShieldOff, Trash2, Eye, EyeOff, Clock, Search, Download, MonitorSmartphone, AlertTriangle, RefreshCw } from "lucide-react";
 import ChangePasswordDialog from "@/components/ChangePasswordDialog";
+import InventoryAdmin from "@/components/InventoryAdmin";
+import SchoolSectionsDialog from "@/components/SchoolSectionsDialog";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 
@@ -66,7 +68,7 @@ export default function AdminUsers() {
     const roles = rolesRes.data || [];
     const creds = credsRes.data || [];
 
-    const userList = profiles.map((p) => {
+    const userList = profiles.filter((profile) => roles.some((entry) => entry.user_id === profile.id)).map((p) => {
       const cred = creds.find((c) => c.user_id === p.id);
       return {
         id: p.id,
@@ -282,6 +284,8 @@ export default function AdminUsers() {
       <div className="space-y-6 max-w-3xl">
         <h1 className="text-2xl font-bold text-foreground">إدارة المستخدمين</h1>
 
+        <InventoryAdmin />
+
         {/* Create user form */}
         <Card className="shadow-card">
           <CardHeader>
@@ -475,6 +479,7 @@ export default function AdminUsers() {
                         />
                         {user.role !== "admin" && (
                           <>
+                            <SchoolSectionsDialog userId={user.id} schoolName={user.school_name || user.email} />
                             <Button
                               size="sm"
                               variant={user.is_active ? "destructive" : "default"}

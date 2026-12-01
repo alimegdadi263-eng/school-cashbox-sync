@@ -24,6 +24,7 @@ import {
   CloudUpload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { canOpenSchoolPath } from "@/lib/schoolSections";
 import { useFinance } from "@/context/FinanceContext";
 import { useNetwork } from "@/context/NetworkContext";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ function isGroup(entry: SidebarEntry): entry is NavGroup {
 
 export default function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
-  const { isAdmin, signOut, backupStatus, lastBackupAt, backupNow } = useAuth();
+  const { isAdmin, schoolSections, signOut, backupStatus, lastBackupAt, backupNow } = useAuth();
   const { state: financeState } = useFinance();
   const schoolName = financeState.schoolName;
   const { state: networkState } = useNetwork();
@@ -98,9 +99,9 @@ export default function AppSidebar({ onNavigate }: { onNavigate?: () => void }) 
     api?.checkForUpdates?.();
   };
   // Assistant paths: timetable, exams, committees
-  const assistantPaths = ["/timetable", "/exams", "/committees"];
+  const assistantPaths = ["/timetable", "/exams", "/committees", "/student-absence", "/instructions"];
   // Secretary paths: secretary, committees
-  const secretaryPaths = ["/secretary", "/committees"];
+  const secretaryPaths = ["/secretary", "/committees", "/student-absence", "/instructions"];
 
   const allEntries: SidebarEntry[] = [
     { path: "/", label: "لوحة التحكم", icon: LayoutDashboard },
@@ -129,14 +130,20 @@ export default function AppSidebar({ onNavigate }: { onNavigate?: () => void }) 
     ] : []),
   ];
 
+  const accountEntries = isAdmin ? allEntries : allEntries.filter((entry) =>
+    isGroup(entry)
+      ? entry.children.some((item) => canOpenSchoolPath(item.path, schoolSections))
+      : canOpenSchoolPath(entry.path, schoolSections),
+  );
+
   // Filter entries based on client role
   const entries: SidebarEntry[] = isClient && clientRole
-    ? allEntries.filter((entry) => {
+    ? accountEntries.filter((entry) => {
         if (isGroup(entry)) return false; // hide finance group for clients
         const allowedPaths = clientRole === "assistant" ? assistantPaths : secretaryPaths;
         return allowedPaths.includes((entry as NavItem).path);
       })
-    : allEntries;
+    : accountEntries;
 
   const renderLink = (item: NavItem) => {
     const isActive = location.pathname === item.path;
