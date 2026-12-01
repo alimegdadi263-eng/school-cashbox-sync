@@ -8,11 +8,13 @@ import {
   ColumnAmount,
 } from "@/types/finance";
 import { useAuth } from "@/hooks/useAuth";
-import { getFinanceMonthNames, getFinancePeriod } from "@/lib/financePeriod";
+import { getFinanceMonthNames, getFinancePeriod, shiftFinancePeriod } from "@/lib/financePeriod";
+import { getFinanceCarryover, isEmptyFinanceRecord } from "@/lib/financeCarryover";
 
 interface FinanceContextType {
   state: FinanceState;
   periodLoading: boolean;
+  carryoverSource: string | null;
   openPeriod: (period: string) => Promise<void>;
   addTransaction: (tx: Transaction) => void;
   updateTransaction: (tx: Transaction) => void;
@@ -72,6 +74,27 @@ function getStorageKey(userId: string, month: string, year: string): string {
   return `${STORAGE_KEY_PREFIX}-${userId}-${month}-${year}`;
 }
 
+function getPreviousBalances(userId: string, period: string, ...preferred: FinanceState[]) {
+  const candidates = [...preferred];
+  const prefix = STORAGE_KEY_PREFIX + "-" + userId;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || (key !== prefix && !key.startsWith(prefix + "-"))) continue;
+    try {
+      const record = JSON.parse(localStorage.getItem(key) ?? "null") as FinanceState | null;
+      if (record && Array.isArray(record.transactions) && Array.isArray(record.openingBalances)) {
+        const candidatePeriod = getFinancePeriod(record.currentMonth, record.currentYear);
+        if (!preferred.some((entry) => getFinancePeriod(entry.currentMonth, entry.currentYear) === candidatePeriod)) {
+          candidates.push(record);
+        }
+      }
+    } catch {
+      // An invalid old record is preserved and can't be used as an opening balance.
+    }
+  }
+  return getFinanceCarryover(period, candidates);
+}
+
 function loadState(userId: string, month?: string, year?: string): FinanceState {
   // Try loading with month/year key first
   if (month && year) {
@@ -86,6 +109,9 @@ function loadState(userId: string, month?: string, year?: string): FinanceState 
     const saved = localStorage.getItem(oldKey);
     if (saved) {
       const parsed = JSON.parse(saved) as FinanceState;
+      if (month && year && getFinancePeriod(parsed.currentMonth, parsed.currentYear) !== getFinancePeriod(month, year)) {
+        return defaultState;
+      }
       // Save under new month-specific key and keep old data
       if (parsed.currentMonth && parsed.currentYear) {
         const newKey = getStorageKey(userId, parsed.currentMonth, parsed.currentYear);
@@ -110,6 +136,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const isHydrated = !!user?.id && hydratedUser === user.id;
   const emptyOpenedPeriod = useRef<FinanceState | null>(null);
   const [switchingPeriod, setSwitchingPeriod] = useState(false);
+  const [carryoverSource, setCarryoverSource] = useState<string | null>(null);
   const periodRequest = useRef(0);
   const restoringBackup = backupStatus === "restoring";
   const periodLoading = loading || !isHydrated || switchingPeriod || restoringBackup;
@@ -162,6 +189,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     periodRequest.current++;
     setSwitchingPeriod(false);
+    setCarryoverSource(null);
     if (loading || restoringBackup) {
       setHydratedUser(null);
       return;
@@ -191,6 +219,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!cancelled) {
+        const period = getFinancePeriod(month, year);
+        if (nextState === defaultState) nextState = { ...defaultState, currentMonth: month, currentYear: year };
+        const carry = period && isEmptyFinanceRecord(nextState) ? getPreviousBalances(uid, period) : undefined;
+        if (carry) {
+          nextState = { ...nextState, openingBalances: carry.balances };
+          setCarryoverSource(carry.sourcePeriod);
+        }
+        emptyOpenedPeriod.current = isEmptyFinanceRecord(nextState) || carry ? nextState : null;
         setState(nextState);
         setHydratedUser(uid);
       }
@@ -232,7 +268,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         // Both server and client modes should sync from LAN storage
         const currentState = latestStateRef.current;
         const lanData = await loadFromLan(user.id, currentState.currentMonth, currentState.currentYear);
-        if (lanData && latestStateRef.current === currentState) {
+        if (lanData && latestStateRef.current === currentState &&
+            !(emptyOpenedPeriod.current === currentState && isEmptyFinanceRecord(lanData))) {
           const currentStr = JSON.stringify(currentState);
           const lanStr = JSON.stringify(lanData);
           if (currentStr !== lanStr) {
@@ -281,6 +318,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             Array.isArray(stored.transactions) && Array.isArray(stored.openingBalances)) target = stored;
         }
       }
+      let carry: ReturnType<typeof getPreviousBalances>;
+      if (!target || isEmptyFinanceRecord(target)) {
+        let sharedPrevious: FinanceState | null = null;
+        if (lan) {
+          const previous = shiftFinancePeriod(period, -1);
+          for (const month of getFinanceMonthNames(previous)) {
+            sharedPrevious = await loadFromLan(uid, month, previous.slice(0, 4), true);
+            if (sharedPrevious) break;
+          }
+        }
+        const previousCandidates = sharedPrevious ? [sharedPrevious] : [];
+        if (emptyOpenedPeriod.current !== current) previousCandidates.push(current);
+        carry = getPreviousBalances(uid, period, ...previousCandidates);
+      }
       if (periodRequest.current !== request) return;
       const next = target ?? {
         ...defaultState,
@@ -292,8 +343,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         currentMonth: months[0],
         currentYear: year,
       };
-      emptyOpenedPeriod.current = target ? null : next;
-      setState(next);
+      const selected = carry ? { ...next, openingBalances: carry.balances } : next;
+      emptyOpenedPeriod.current = !target || carry ? selected : null;
+      setCarryoverSource(carry?.sourcePeriod ?? null);
+      setState(selected);
     } finally {
       if (periodRequest.current === request) setSwitchingPeriod(false);
     }
@@ -322,27 +375,36 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateSettings = useCallback((settings: { schoolName: string; directorateName: string; directorName: string; member1Name: string; member2Name: string; month: string; year: string }) => {
+    setCarryoverSource(null);
     setState((s) => {
       // If month or year changed, save current state first, then load new month's data
-      if (s.currentMonth !== settings.month || s.currentYear !== settings.year) {
+      const targetPeriod = getFinancePeriod(settings.month, settings.year);
+      const currentPeriod = getFinancePeriod(s.currentMonth, s.currentYear);
+      const samePeriod = targetPeriod && currentPeriod === targetPeriod;
+      if (!samePeriod && (s.currentMonth !== settings.month || s.currentYear !== settings.year)) {
         // Save current month before switching
         const currentKey = getStorageKey(userId, s.currentMonth, s.currentYear);
         localStorage.setItem(currentKey, JSON.stringify(s));
         
         // Load the target month's data
-        const targetKey = getStorageKey(userId, settings.month, settings.year);
+        const storedMonth = getFinanceMonthNames(targetPeriod).find((month) =>
+          localStorage.getItem(getStorageKey(userId, month, settings.year)) !== null,
+        ) ?? settings.month;
+        const targetKey = getStorageKey(userId, storedMonth, settings.year);
+        const carry = targetPeriod ? getPreviousBalances(userId, targetPeriod, s) : undefined;
         try {
           const saved = localStorage.getItem(targetKey);
           if (saved) {
             const parsed = JSON.parse(saved) as FinanceState;
             return {
               ...parsed,
+              ...(carry && isEmptyFinanceRecord(parsed) ? { openingBalances: carry.balances } : {}),
               schoolName: settings.schoolName,
               directorateName: settings.directorateName,
               directorName: settings.directorName,
               member1Name: settings.member1Name,
               member2Name: settings.member2Name,
-              currentMonth: settings.month,
+              currentMonth: storedMonth,
               currentYear: settings.year,
             };
           }
@@ -351,6 +413,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         // No data for target month - start fresh but keep settings
         return {
           ...defaultState,
+          ...(carry ? { openingBalances: carry.balances } : {}),
           schoolName: settings.schoolName,
           directorateName: settings.directorateName,
           directorName: settings.directorName,
@@ -403,7 +466,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     <FinanceContext.Provider
       value={{
         state, addTransaction, updateTransaction, deleteTransaction,
-        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance, periodLoading, openPeriod,
+        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance, periodLoading, openPeriod, carryoverSource,
       }}
     >
       {children}

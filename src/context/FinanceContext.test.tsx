@@ -140,3 +140,51 @@ it("opens the matching finance record from the monthly summary picker", async ()
   fireEvent.change(screen.getByLabelText("الفترة المالية للخلاصة"), { target: { value: "2026-10" } });
   await screen.findByText("سجل تشرين الأول - تشرين الأول 2026");
 });
+it("carries the previous closing balance across missing and empty months without rewriting stored ledgers", async () => {
+  localStorage.clear();
+  const id = "carryover-school";
+  authState.user = { id };
+  authState.loading = false;
+  const amounts = createEmptyAmounts();
+  amounts.bank.debit = 10;
+  const base = {
+    schoolName: "مدرسة الاختبار", directorateName: "", directorName: "", member1Name: "", member2Name: "",
+    currentYear: "2026",
+  };
+  const save = (month: string, transactions: FinanceState["transactions"], openingBalances: FinanceState["openingBalances"]) => {
+    const key = "school-finance-data-" + id + "-" + month + "-2026";
+    const raw = JSON.stringify({ ...base, currentMonth: month, transactions, openingBalances });
+    localStorage.setItem(key, raw);
+    return { key, raw };
+  };
+  const june = save("حزيران", [{
+    id: "June-1", date: "2026-06-18", description: "قبض", type: "receipt", status: "active",
+    referenceNumber: "1", amounts,
+  }], [{ column: "bank", debit: 100, credit: 0 }, { column: "sdi", debit: 0, credit: 5 }]);
+  const august = save("أغسطس", [], []);
+  const september = save("أيلول", [], [{ column: "bank", debit: 300, credit: 0 }]);
+  localStorage.setItem("school-finance-last-period-" + id, JSON.stringify({ month: "حزيران", year: "2026" }));
+
+  function CarryoverProbe() {
+    const { state, openPeriod, periodLoading, carryoverSource } = useFinance();
+    const bank = state.openingBalances.find((entry) => entry.column === "bank");
+    const sdi = state.openingBalances.find((entry) => entry.column === "sdi");
+    return <>
+      <p data-testid="opening">{[state.currentMonth, bank?.debit, sdi?.credit, carryoverSource].join("|")}</p>
+      {["07", "08", "09"].map((m) => <button key={m} disabled={periodLoading}
+        onClick={() => void openPeriod("2026-" + m)}>{m}</button>)}
+    </>;
+  }
+
+  render(<FinanceProvider><CarryoverProbe /></FinanceProvider>);
+  const july = screen.getByRole("button", { name: "07" });
+  await waitFor(() => expect(july).toBeEnabled());
+  fireEvent.click(july);
+  await waitFor(() => expect(screen.getByTestId("opening")).toHaveTextContent("تموز|110|5|2026-06"));
+  fireEvent.click(screen.getByRole("button", { name: "08" }));
+  await waitFor(() => expect(screen.getByTestId("opening")).toHaveTextContent("أغسطس|110|5|2026-06"));
+  fireEvent.click(screen.getByRole("button", { name: "09" }));
+  await waitFor(() => expect(screen.getByTestId("opening")).toHaveTextContent("أيلول|300||"));
+  expect(localStorage.getItem("school-finance-data-" + id + "-تموز-2026")).toBeNull();
+  for (const record of [june, august, september]) expect(localStorage.getItem(record.key)).toBe(record.raw);
+});

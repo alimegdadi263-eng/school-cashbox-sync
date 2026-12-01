@@ -44,7 +44,7 @@ function getTransactionFromTo(tx: Transaction): { from: string; to: string } {
 }
 
 export default function CashBook() {
-  const { state, deleteTransaction, openPeriod, periodLoading } = useFinance();
+  const { state, deleteTransaction, openPeriod, periodLoading, carryoverSource } = useFinance();
   const { toast } = useToast();
   const [filterType, setFilterType] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -338,6 +338,10 @@ export default function CashBook() {
             </Select>
           </div>
         </div>
+
+        {carryoverSource && <p className="text-sm text-muted-foreground">
+          الرصيد الافتتاحي محسوب من نهاية آخر فترة مالية محفوظة: {getMonthLabel(carryoverSource)}.
+        </p>}
 
         <Card className="shadow-card">
           <CardContent className="p-0">

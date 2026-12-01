@@ -12,7 +12,7 @@ import { ARABIC_MONTHS, SUMMARY_ROWS, getAccountMonthData, splitDinarFils } from
 import { getFinancePeriod, getFinanceMonthNames, shiftFinancePeriod } from "@/lib/financePeriod";
 
 export default function MonthlySummary() {
-  const { state, openPeriod, periodLoading } = useFinance();
+  const { state, openPeriod, periodLoading, carryoverSource } = useFinance();
   const { toast } = useToast();
   const period = getFinancePeriod(state.currentMonth, state.currentYear) || new Date().toISOString().slice(0, 7);
   const selectedYear = period.slice(0, 4);
@@ -103,6 +103,10 @@ export default function MonthlySummary() {
             </Button>
           </div>
         </div>
+
+        {carryoverSource && <p className="text-sm text-muted-foreground">
+          الرصيد الافتتاحي محسوب من نهاية آخر فترة مالية محفوظة: {ARABIC_MONTHS[Number(carryoverSource.slice(5)) - 1]} {carryoverSource.slice(0, 4)}.
+        </p>}
 
         <Card className="shadow-card">
           <CardContent className="p-0">
