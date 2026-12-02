@@ -39,11 +39,10 @@ Deno.serve(async (request) => {
     const target = await client.auth.admin.getUserById(existing.user_id);
     if (target.error) return reply({ error: "Could not verify the target account" }, 409);
     if (target.data.user?.email !== email) return reply({ status: "skipped" });
-    const prefix = Array.from(roster.name.normalize("NFC").matchAll(/\p{L}/gu), (match) => match[0]).slice(0, 2).join("");
     const replacement = body.password;
-    if (typeof replacement !== "string" || Array.from(replacement).length !== 12 ||
-      !replacement.startsWith(prefix) || !/^[ABCDEFGHJKLMabcdefghjkmn23456789]{10}$/.test(replacement.slice(prefix.length)) ||
-      !/[A-Z]/.test(replacement.slice(prefix.length)) || !/[a-z]/.test(replacement.slice(prefix.length)) || !/[2-9]/.test(replacement.slice(prefix.length)) || replacement.includes(number)) {
+    const suffix = typeof replacement === "string" ? replacement.slice(2) : "";
+    if (typeof replacement !== "string" || !/^[A-Z]{2}[ABCDEFGHJKLMabcdefghjkmn23456789]{10}$/.test(replacement) ||
+      !/[A-Z]/.test(suffix) || !/[a-z]/.test(suffix) || !/[2-9]/.test(suffix) || replacement.includes(number)) {
       return reply({ error: "Invalid temporary password" }, 400);
     }
     const changed = await client.auth.admin.updateUserById(existing.user_id, { password: replacement });

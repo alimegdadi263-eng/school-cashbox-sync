@@ -456,6 +456,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_my_school_identity: { Args: Record<PropertyKey, never>; Returns: { school_name: string; principal_name: string | null }[] }
       add_directorate_material:
         | {
             Args: {

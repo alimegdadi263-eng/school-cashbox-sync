@@ -10,10 +10,22 @@ type Response = Created | { status: "already_linked" };
 type RotationCard = Omit<Created, "status">;
 
 const passwordAlphabet = "ABCDEFGHJKLMabcdefghjkmn23456789";
+const latinInitials: Record<string, string> = {
+  ا: "A", ب: "B", ت: "T", ث: "T", ج: "J", ح: "H", خ: "K", د: "D", ذ: "D",
+  ر: "R", ز: "Z", س: "S", ش: "S", ص: "S", ض: "D", ط: "T", ظ: "Z", ع: "A",
+  غ: "G", ف: "F", ق: "Q", ك: "K", ل: "L", م: "M", ن: "N", ه: "H",
+  و: "W", ي: "Y", ى: "Y", ة: "T", ء: "A",
+};
+
+function schoolPasswordPrefix(name: string) {
+  return Array.from(name.normalize("NFD").replace(/\p{M}/gu, "").matchAll(/\p{L}/gu), ([letter]) =>
+    latinInitials[letter] ?? (/^[A-Za-z]$/.test(letter) ? letter.toUpperCase() : "X"),
+  ).slice(0, 2).join("").padEnd(2, "X");
+}
 
 function replacementCard(school: School): RotationCard {
   const number = school.national_number!;
-  const prefix = Array.from(school.name.normalize("NFC").matchAll(/\p{L}/gu), (match) => match[0]).slice(0, 2).join("");
+  const prefix = schoolPasswordPrefix(school.name);
   let suffix: string;
   do {
     suffix = Array.from(crypto.getRandomValues(new Uint8Array(10)), (value) => passwordAlphabet[value & 31]).join("");
@@ -136,7 +148,7 @@ function SchoolPasswordRotation({ directory }: { directory: School[] }) {
 
   return <details className="space-y-3 border-t pt-3">
     <summary className="cursor-pointer font-semibold">استبدال كلمات المرور المؤقتة</summary>
-    <p className="text-sm">يبقى الرقم الوطني اسم الدخول. التبديل يلغي البطاقة القديمة للحساب الذي تم تحديثه.</p>
+    <p className="text-sm">كلمة المرور الجديدة فيها حرفان بالإنجليزي و10 أحرف وأرقام عشوائية. التبديل يلغي البطاقة القديمة للحساب الذي تم تحديثه.</p>
     <div className="flex flex-wrap gap-2">
       {!cards.length && <Button variant="outline" type="button" onClick={() => {
         const replacements = directory.filter((school) => school.national_number && school.name !== "صما الثانوية الشاملة للبنين").map(replacementCard);
