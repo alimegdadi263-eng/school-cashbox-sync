@@ -116,6 +116,7 @@ export type Database = {
       directorate_movements: {
         Row: {
           created_by: string | null
+          custody_document_pending: boolean
           direction: string
           id: string
           material_id: string
@@ -468,6 +469,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      set_custody_transfer_document: {
+        Args: { p_id: string; p_expected: string; p_reference: string }
+        Returns: undefined
+      }
       list_pending_school_registers: { Args: Record<PropertyKey, never>; Returns: { school_code: string; pending: number }[] }
       submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
       approve_school_register_pages: { Args: { p_id: string }; Returns: undefined }

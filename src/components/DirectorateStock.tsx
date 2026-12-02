@@ -54,7 +54,7 @@ function RegisterTable({ material, movements, actions }: {
     <tbody>{movements.map((entry) => {
       const received = entry.direction === "receive";
       balance += Math.round(entry.quantity * 1000) * (received ? 1 : -1);
-      return <tr key={entry.id}><td>{entry.posted_on}</td><td><span className="block text-xs">{documentLabels[entry.direction]}</span>{entry.reference}</td>
+      return <tr key={entry.id}><td>{entry.posted_on}</td><td><span className="block text-xs">{documentLabels[entry.direction]}</span>{entry.custody_document_pending ? <span className="font-semibold text-amber-800">بانتظار رقم المستند</span> : entry.reference}</td>
         <td>{entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
         <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td>{actions && <td>{actions(entry)}</td>}</tr>;
     })}</tbody>
@@ -88,6 +88,7 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
   const [loadError, setLoadError] = useState("");
   const [print, setPrint] = useState(false);
   const [correction, setCorrection] = useState<{ id: string; remove: boolean }>();
+  const [documentRow, setDocumentRow] = useState<Movement>();
   const [pageAction, setPageAction] = useState<"edit" | "delete">();
   const canWrite = duty === desk || duty === "head";
   const material = materials.find((entry) => entry.id === materialId && entry.desk === desk && entry.register === register);
@@ -133,6 +134,7 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
     let active = true;
     setMovements(null);
     setCorrection(undefined);
+    setDocumentRow(undefined);
     setPageAction(undefined);
     if (disposals || selectedId) void loadMovements(selectedId ?? "", disposals)
       .then((rows) => { if (active) setMovements(rows); })
@@ -212,7 +214,9 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
   const balance = movements?.reduce((total, row) => total + Math.round(row.quantity * 1000) * (row.direction === "receive" ? 1 : -1), 0);
   const title = disposals ? "كشف إتلاف مواد العهدة" : register === "furniture" && desk === "custody" ? "سجل أثاث المديرية" : registerNames[register];
   const actions = canWrite ? (entry: Movement) => entry.parent_id
-    ? <span className="text-xs text-muted-foreground">يُعدّل من سجل اللوازم</span>
+    ? <Button size="sm" variant="outline" onClick={() => setDocumentRow(entry)}>
+      {entry.custody_document_pending ? "تسجيل" : "تعديل"} {documentLabels[entry.direction]}
+    </Button>
     : <div className="flex justify-center gap-1 whitespace-nowrap">
         <Button size="sm" variant="outline" onClick={() => setCorrection({ id: entry.id, remove: false })}>تعديل</Button>
         <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setCorrection({ id: entry.id, remove: true })}>حذف</Button>
@@ -281,6 +285,8 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
         {desk === "custody" && register !== "licenses" && movements && <MovementForm key={material.id + "/disposal"}
           {...{ material, options, busy, postMovement }} disposalOnly balance={(balance ?? 0) / 1000} />}
       </>}
+      {documentRow && <CustodyTransferDocument key={documentRow.id} row={documentRow} onCancel={() => setDocumentRow(undefined)}
+        onSaved={() => { setNotice("تم حفظ رقم مستند العهدة."); refresh(); }} />}
       {correctedRow && correction && <MovementCorrection key={correction.id + String(correction.remove)} row={correctedRow}
         material={materials.find((item) => item.id === correctedRow.material_id)} remove={correction.remove}
         onCancel={() => setCorrection(undefined)} onSaved={() => { setNotice(correction.remove ? "تم حذف الحركة وتحديث الرصيد." : "تم تعديل الحركة وتحديث الرصيد."); refresh(); }} />}
@@ -296,6 +302,43 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
       {!movements?.length && <p>لا توجد حركات مسجّلة.</p>}
     </article>, document.body)}
   </section>;
+}
+
+function CustodyTransferDocument({ row, onCancel, onSaved }: {
+  row: Movement; onCancel: () => void; onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const reference = String(new FormData(event.currentTarget).get("reference") ?? "").trim();
+    if (!reference) { setError("أدخل رقم المستند."); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const result = await supabase.rpc("set_custody_transfer_document", {
+        p_id: row.id, p_expected: row.revision_at ?? row.recorded_at, p_reference: reference,
+      });
+      if (result.error) {
+        setError(result.error.code === "40001" ? "تغيرت الحركة. حدّث السجل ثم أعد المحاولة." : "تعذر تسجيل رقم المستند.");
+      } else onSaved();
+    } catch {
+      setError("تعذر الاتصال بخدمة المستندات.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <form className="space-y-3 rounded-lg border bg-[#f6f9f6] p-3" onSubmit={save}>
+    <h3 className="font-semibold">مستند حركة العهدة · {row.posted_on} · الكمية {row.quantity}</h3>
+    <Field label={documentLabels[row.direction]}>
+      <Input name="reference" maxLength={150} required autoFocus disabled={busy}
+        defaultValue={row.custody_document_pending ? "" : row.reference} />
+    </Field>
+    <div className="flex gap-2"><Button disabled={busy}>حفظ رقم المستند</Button>
+      <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>إلغاء</Button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
 }
 
 function MaterialPageForm({ material, remove, onCancel, onSaved }: {
@@ -461,6 +504,7 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
               options.schools.map((school) => <option key={school.code} value={school.code}>{school.name}</option>)}
           </select> : <Input name="party" maxLength={250} required />}
         </Field>
+        {toCustody && <p className="text-sm text-muted-foreground">رقم مستند العهدة يُسجّل من حساب أمين العهدة بعد وصول القيد.</p>}
         {toCustody && !targets.length && <p className="text-sm">يضيف أمين العهدة أولًا صفحة أثاث بالاسم والوحدة نفسيهما.</p>}
         {licenses ? <>
           <Field label="رقم التسلسل من"><Input name="from" type="number" min={0} max={999999999999} required /></Field>
