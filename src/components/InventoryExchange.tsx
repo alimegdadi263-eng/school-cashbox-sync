@@ -17,6 +17,9 @@ const kinds: Record<ReportKind, string> = {
   inventory: "تقرير جرد", feedback: "ملاحظات المديرية", request: "طلب تحديث جرد", reply: "رد المدرسة",
   school_message: "رسالة من المدرسة", directorate_message: "رسالة من المديرية",
 };
+const isReportKind = (value: string): value is ReportKind => value in kinds;
+const toReport = (row: Omit<InventoryReport, "kind"> & { kind: string }): InventoryReport =>
+  ({ ...row, kind: isReportKind(row.kind) ? row.kind : "inventory" });
 const categories: Record<string, string> = {
   sports: "المواد الرياضية", vocational: "المواد المهنية", furniture: "الأثاث المدرسي",
   computers: "الحاسوب", physics_lab: "مختبر الفيزياء", biology_lab: "مختبر الأحياء",
@@ -271,8 +274,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       if (!active) return;
       if (history.error || inventory.error) setReadError(true);
       else {
-        setReports(history.data);
-        setLatest(inventory.data);
+        setReports(history.data.map(toReport));
+        setLatest(inventory.data ? toReport(inventory.data) : null);
       }
       setLoading(false);
     }).catch(() => { if (active) { setReadError(true); setLoading(false); } });
