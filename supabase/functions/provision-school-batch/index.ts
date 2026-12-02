@@ -22,7 +22,7 @@ Deno.serve(async (request) => {
     .eq("user_id", user.id).eq("role", "admin").maybeSingle();
   if (!role || roleError) return reply({ error: "Admin required" }, 403);
 
-  let body: { national_number?: string };
+  let body: { national_number?: string; action?: string; password?: string };
   try { body = await request.json(); } catch { return reply({ error: "Invalid request" }, 400); }
   const number = body?.national_number;
   if (typeof number !== "string" || !/^[0-9]{6}$/.test(number)) return reply({ error: "Invalid school number" }, 400);
@@ -33,13 +33,30 @@ Deno.serve(async (request) => {
   const { data: existing, error: mappingError } = await client.from("school_national_logins")
     .select("user_id").eq("national_number", number).maybeSingle();
   if (mappingError) return reply({ error: "Could not verify existing account" }, 500);
+  const email = "school-" + number + "@accounts.example.org";
+  if (body.action === "rotate") {
+    if (!existing) return reply({ status: "skipped" });
+    const target = await client.auth.admin.getUserById(existing.user_id);
+    if (target.error) return reply({ error: "Could not verify the target account" }, 409);
+    if (target.data.user?.email !== email) return reply({ status: "skipped" });
+    const prefix = Array.from(roster.name.normalize("NFC").matchAll(/\p{L}/gu), (match) => match[0]).slice(0, 2).join("");
+    const replacement = body.password;
+    if (typeof replacement !== "string" || Array.from(replacement).length !== 12 ||
+      !replacement.startsWith(prefix) || !/^[ABCDEFGHJKLMabcdefghjkmn23456789]{10}$/.test(replacement.slice(prefix.length)) ||
+      !/[A-Z]/.test(replacement.slice(prefix.length)) || !/[a-z]/.test(replacement.slice(prefix.length)) || !/[2-9]/.test(replacement.slice(prefix.length)) || replacement.includes(number)) {
+      return reply({ error: "Invalid temporary password" }, 400);
+    }
+    const changed = await client.auth.admin.updateUserById(existing.user_id, { password: replacement });
+    if (changed.error) return reply({ error: "Could not change this password" }, 409);
+    return reply({ status: "rotated" });
+  }
+  if (body.action && body.action !== "create") return reply({ error: "Unknown action" }, 400);
   if (existing) return reply({ status: "already_linked" });
 
   let password: string;
   do {
     password = "A!" + Array.from(crypto.getRandomValues(new Uint8Array(18)), (value) => value.toString(16).padStart(2, "0")).join("") + "z";
   } while (password.includes(number));
-  const email = "school-" + number + "@accounts.example.org";
   const auth = await client.auth.admin.createUser({
     email, password, email_confirm: true, user_metadata: { school_name: roster.name },
   });
