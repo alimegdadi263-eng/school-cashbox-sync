@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Printer } from "lucide-react";
-import { enqueueRegisterPages, flushRegisterPages } from "@/lib/schoolRegisterPages";
+import { enqueueRegisterDeletion, enqueueRegisterPages, flushRegisterPages } from "@/lib/schoolRegisterPages";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -137,6 +137,16 @@ function SchoolLibrary({ userId, schoolName }: { userId: string; schoolName: str
     });
   }
 
+  async function removeBook(row: LibraryEntry) {
+    if (!await save(entries.filter((entry) => entry.id !== row.id))) return;
+    try {
+      enqueueRegisterDeletion(userId, "library", row.serial);
+      void flushRegisterPages(userId).catch(() => {});
+    } catch {
+      setNotice("أعد إرسال السجلات الحالية لمزامنة الحذف مع المديرية.");
+    }
+  }
+
   async function send() {
     if (sending) return;
     setSending(true);
@@ -175,7 +185,7 @@ function SchoolLibrary({ userId, schoolName }: { userId: string; schoolName: str
           <td><div className="flex justify-center gap-2">
             <Button size="sm" variant="outline" disabled={sending} onClick={() => setEditing(row)}>عرض أو تعديل</Button>
             {deleting === row.id ? <>
-              <Button size="sm" variant="destructive" disabled={sending} onClick={() => void save(entries.filter((entry) => entry.id !== row.id))}>تأكيد الحذف</Button>
+              <Button size="sm" variant="destructive" disabled={sending} onClick={() => void removeBook(row)}>تأكيد الحذف</Button>
               <Button size="sm" variant="ghost" onClick={() => setDeleting("")}>إلغاء</Button>
             </> : <Button size="sm" variant="ghost" disabled={sending} onClick={() => setDeleting(row.id)}>حذف</Button>}
           </div></td></tr>)}</tbody>

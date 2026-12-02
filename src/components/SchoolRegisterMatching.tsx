@@ -33,7 +33,8 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
     const retry = () => { void flushRegisterPages(userId).catch(() => {}); };
     retry();
     window.addEventListener("online", retry);
-    return () => window.removeEventListener("online", retry);
+    const timer = window.setInterval(() => { if (hasPendingRegisterPages(userId)) retry(); }, 30000);
+    return () => { window.removeEventListener("online", retry); window.clearInterval(timer); };
   }, [userId]);
 
   async function send(snapshot: boolean) {
@@ -43,7 +44,7 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
     try {
       if (snapshot) {
         const entries = await collect();
-        if (!entries.length) { setMessage("ما في مواد جاهزة للإرسال."); return; }
+        if (!entries.length && !window.confirm("السجلات الحالية فارغة. هل تريد مزامنة سجل المدرسة الفارغ مع المديرية؟")) return;
         const pages = new Set(entries.map((entry) => entry.category + "/" + entry.page));
         if (pages.size !== entries.length || entries.some((entry) => !Number.isInteger(entry.page) || entry.page < 1)) {
           setMessage("راجع أرقام الصفحات وتأكد من عدم تكرار رقم في نفس السجل.");
@@ -78,6 +79,10 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
   </div>;
 }
 
+type RegisterDifference = { category: string; page: number; school: RegisterPage | null; directorate: RegisterPage | null };
+type Comparison = { has_source: boolean; total: number; rows: RegisterDifference[] };
+const comparedFields = { name: "اسم المادة", unit: "الوحدة", balance: "الرصيد", existing: "الموجود" } as const;
+
 type ApprovedPage = RegisterPage & { sourceId: string };
 
 export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: (row: RegisterPage) => React.ReactNode }) {
@@ -90,6 +95,10 @@ export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: 
 }
 
 export default function SchoolRegisterMatching({ school, name, view }: { school: string; name: string; view: "incoming" | "approved" }) {
+  const [comparison, setComparison] = useState<Comparison>();
+  const [comparisonOffset, setComparisonOffset] = useState(0);
+  const [comparing, setComparing] = useState(false);
+  const [comparisonError, setComparisonError] = useState(false);
   const [pending, setPending] = useState<{ id: string; snapshot: boolean; entries: RegisterPage[]; created_at: string }[]>([]);
   const [rows, setRows] = useState<ApprovedPage[]>([]);
   const [removal, setRemoval] = useState<{ key: string; busy: boolean }>();
@@ -125,6 +134,23 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
     return () => { active = false; };
   }, [school, revision, category, offset, view]);
 
+  async function compare(offset = 0) {
+    if (comparing) return;
+    setComparing(true);
+    setComparisonError(false);
+    setComparison(undefined);
+    try {
+      const { data, error } = await supabase.rpc("compare_school_register_pages", { p_school: school, p_offset: offset });
+      if (error || !data || typeof data !== "object" || !("rows" in data)) throw error;
+      setComparison(data as Comparison);
+      setComparisonOffset(offset);
+    } catch {
+      setComparisonError(true);
+    } finally {
+      setComparing(false);
+    }
+  }
+
   async function remove(row: ApprovedPage) {
     if (removal?.busy) return;
     const key = row.category + "/" + row.page;
@@ -135,6 +161,7 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
         p_school: school, p_category: row.category, p_page: row.page, p_source: row.sourceId,
       });
       if (error) throw error;
+      setComparison(undefined);
       setRows((current) => current.filter((entry) => !(entry.category === row.category && entry.page === row.page)));
       setStatus("تم حذف المادة من سجل المديرية. بقي سجل المدرسة محفوظًا.");
       setRemoval(undefined);
@@ -194,6 +221,34 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
       {preview === item.id && <PagesTable rows={item.entries} />}
     </article>)}
     </> : <>
+    <div className="space-y-2 rounded-lg border p-3">
+      <Button variant="outline" disabled={comparing} onClick={() => void compare()}>مطابقة المديرية مع المدرسة</Button>
+      <p className="text-sm text-muted-foreground">المطابقة حسب سجلات المدرسة المزامنة مع البوابة.</p>
+      {comparing && <p role="status">جارٍ فحص جميع سجلات المدرسة…</p>}
+      {comparisonError && <p role="status">تعذر إجراء المطابقة. أعد المحاولة.</p>}
+      {comparison && (!comparison.has_source
+        ? <p role="status">لم تصل سجلات المدرسة بعد. أرسلها من برنامج المدرسة لإجراء المطابقة.</p>
+        : <div className="space-y-2">
+          <p role="status" className="font-semibold">{comparison.total === 0 ? "مطابق" : "غير مطابق · عدد الصفحات المختلفة " + comparison.total}</p>
+          {comparison.rows.length > 0 && <div className="overflow-x-auto">
+            <table className="stock-register-table w-full text-sm">
+              <thead><tr><th>السجل</th><th>الصفحة</th><th>المادة</th><th>الفرق</th></tr></thead>
+              <tbody>{comparison.rows.map(({ category, page, school, directorate }) => <tr key={category + "/" + page}>
+                <td>{categoryNames[category] ?? category}</td><td>{page}</td><td>{school?.name ?? directorate?.name}</td>
+                <td>{!school ? "موجودة عند المديرية فقط" : !directorate ? "موجودة عند المدرسة فقط" :
+                  <ul>{(Object.keys(comparedFields) as (keyof typeof comparedFields)[])
+                    .filter((field) => school[field] !== directorate[field]).map((field) => <li key={field}>
+                      {comparedFields[field]} · المدرسة {school[field] === "" ? "—" : school[field]} · المديرية {directorate[field] === "" ? "—" : directorate[field]}
+                    </li>)}</ul>}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+          <div className="flex gap-2">
+            {comparisonOffset > 0 && <Button variant="outline" onClick={() => void compare(comparisonOffset - 100)}>الفروق السابقة</Button>}
+            {comparisonOffset + 100 < comparison.total && <Button variant="outline" onClick={() => void compare(comparisonOffset + 100)}>الفروق التالية</Button>}
+          </div>
+        </div>)}
+    </div>
     <label className="block text-sm">السجل
       <select className="ms-2 rounded border bg-background p-2" value={category} onChange={(event) => {
         setCategory(event.target.value); setOffset(0);

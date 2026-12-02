@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
-import { enqueueRegisterPages, flushRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
+import { enqueueRegisterDeletion, enqueueRegisterPages, flushRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
 import { libraryStorageKey, type LibraryEntry } from "@/lib/libraryRegister";
 import { lanLoad } from "@/hooks/useLanStorage";
 import LibraryRegister from "@/components/LibraryRegister";
@@ -603,7 +603,18 @@ function InventoryTab({
   };
 
   const removeItem = (id: string) => {
-    save(items.filter((item) => item.id !== id));
+    const item = items.find((entry) => entry.id === id);
+    if (!item) return;
+    save(items.filter((entry) => entry.id !== id).map((entry) => ({
+      ...entry, pageNumber: entry.pageNumber ?? entry.serialNumber,
+    })));
+    if (userId === "anonymous") return;
+    try {
+      enqueueRegisterDeletion(userId, category.id, item.pageNumber ?? item.serialNumber);
+      void flushRegisterPages(userId).catch(() => {});
+    } catch {
+      toast({ title: "أعد إرسال السجلات الحالية لمزامنة الحذف مع المديرية", variant: "destructive" });
+    }
   };
 
   const saveCurrentInventoryList = () => {

@@ -252,7 +252,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
   const canSend = staffDuty !== "records";
   const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching" | "incoming">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [sourcePages, setSourcePages] = useState<{ rows: RegisterPage[]; total: number; categories: Record<string, number> }>();
+  const [sourcePages, setSourcePages] = useState<{ rows: RegisterPage[]; total: number; categories: Record<string, number>; has_source?: boolean }>();
+  const hasSource = !!(sourcePages?.has_source || Object.keys(sourcePages?.categories ?? {}).length);
   const [sourceError, setSourceError] = useState(false);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceOffset, setSourceOffset] = useState(0);
@@ -509,7 +510,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </label>}
       {staffDuty && sourceError && <p className="text-sm text-muted-foreground">تعذر تحميل صفحات السجلات المرسلة.</p>}
       {staffDuty && sourceLoading && !sourcePages && <p role="status">جارٍ تحميل سجلات المدرسة…</p>}
-      {staffDuty && sourcePages && Object.keys(sourcePages.categories).length > 0 && <>
+      {staffDuty && sourcePages && hasSource && <>
         {sourceLoading ? <p role="status">جارٍ تحديث المواد…</p> : sourcePages.rows.length
           ? <PagesTable rows={sourcePages.rows} /> : <p>لا توجد مواد مرسلة في هذا التصنيف أو البحث.</p>}
         <div className="flex gap-2">
@@ -537,17 +538,17 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
             </select>
           </label>}
         </div>}
-        {(!staffDuty || !sourcePages || Object.keys(sourcePages.categories).length === 0) && (
+        {(!staffDuty || !hasSource) && (
           directorate && items.length > 0 && !visibleItems.length
             ? <p className="text-sm text-muted-foreground">لا توجد أصناف تطابق البحث أو التصنيف.</p>
             : <InventoryTable items={directorate ? visibleItems : items} />
         )}
-      </> : !loading && !readError && (!staffDuty || (!sourceLoading && !sourceError && !Object.keys(sourcePages?.categories ?? {}).length)) &&
+      </> : !loading && !readError && (!staffDuty || (!sourceLoading && !sourceError && !hasSource)) &&
         <p>لا توجد مواد مرسلة لهذه المدرسة. تظهر مواد الجهاز بعد إرسال الجرد أو السجلات من برنامج المدرسة.</p>}
     </section>
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
     {staffDuty && (view === "matching" || view === "incoming") &&
-      <SchoolRegisterMatching key={view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} />}
+      <SchoolRegisterMatching key={school + "/" + view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} />}
     {!directorate && collectRegisterPages && <SchoolRegisterSender userId={userId} collect={collectRegisterPages} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}

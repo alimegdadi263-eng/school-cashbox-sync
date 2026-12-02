@@ -481,6 +481,8 @@ export type Database = {
       }
       get_school_source_register_pages: { Args: { p_school: string; p_category?: string; p_search?: string; p_offset?: number }; Returns: Json }
       list_pending_school_registers: { Args: Record<PropertyKey, never>; Returns: { school_code: string; pending: number }[] }
+      remove_school_source_register_page: { Args: { p_id: string; p_category: string; p_page: number }; Returns: undefined }
+      compare_school_register_pages: { Args: { p_school: string; p_offset?: number }; Returns: Json }
       submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
       remove_approved_school_register_page: { Args: { p_school: string; p_category: string; p_page: number; p_source: string }; Returns: undefined }
       reject_school_register_pages: { Args: { p_id: string; p_reason: string }; Returns: undefined }
