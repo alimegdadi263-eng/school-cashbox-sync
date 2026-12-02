@@ -250,7 +250,7 @@ function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; sch
 
 function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters, collectRegisterPages }: Props & { school: string; schoolName: string }) {
   const canSend = staffDuty !== "records";
-  const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching">("inventory");
+  const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching" | "incoming">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [itemSearch, setItemSearch] = useState("");
   const [reports, setReports] = useState<InventoryReport[]>([]);
@@ -418,7 +418,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind))),
   );
   const views = [
-    { id: "inventory", label: staffDuty ? "سجلات المواد المدرسية" : "الجرد الحالي", icon: Archive },
+    { id: "inventory", label: staffDuty ? "سجلات المدرسة" : "الجرد الحالي", icon: Archive },
     { id: "messages", label: "المراسلات", icon: Inbox },
     { id: "history", label: "سجل التقارير", icon: Files },
   ] as const;
@@ -455,7 +455,9 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </div>
       <nav aria-label="خيارات المدرسة" className="flex flex-wrap gap-2 rounded-xl border border-[#d8e4db] bg-white p-2">
         {staffDuty && <Button type="button" size="sm" variant={view === "matching" ? "default" : "outline"}
-          aria-pressed={view === "matching"} onClick={() => setView("matching")}>سجلات المطابقة والوارد</Button>}
+          aria-pressed={view === "matching"} onClick={() => setView("matching")}>سجلات المديرية</Button>}
+        {staffDuty && <Button type="button" size="sm" variant={view === "incoming" ? "default" : "outline"}
+          aria-pressed={view === "incoming"} onClick={() => setView("incoming")}>الوارد والاعتماد</Button>}
         {staffDuty && <Button type="button" size="sm" variant={view === "library" ? "default" : "ghost"}
           aria-pressed={view === "library"} onClick={() => setView("library")}>سجل المكتبة</Button>}
         {views.map(({ id, label, icon: Icon }) => <Button type="button" key={id}
@@ -504,7 +506,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
-    {staffDuty && view === "matching" && <SchoolRegisterMatching school={school} name={schoolName} />}
+    {staffDuty && (view === "matching" || view === "incoming") &&
+      <SchoolRegisterMatching key={view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} />}
     {!directorate && collectRegisterPages && <SchoolRegisterSender userId={userId} collect={collectRegisterPages} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
@@ -559,7 +562,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </div>
       {notice && <p role="status">{notice}</p>}
     </form>}
-    <section hidden={directorate && (view === "inventory" || view === "library" || view === "matching")} className="space-y-3">
+    <section hidden={directorate && (view === "inventory" || view === "library" || view === "matching" || view === "incoming")} className="space-y-3">
       <h3 className="font-semibold">{directorate && view === "history" ? "تقارير الجرد السابقة" : "سجل الإرسال والردود"}</h3>
       {!loading && !readError && !visibleReports.length && <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">لا توجد نتائج في هذا القسم ضمن السجل المعروض.</p>}
       {visibleReports.map((report) => {

@@ -11,6 +11,23 @@ const categoryNames: Record<string, string> = {
 
 export function SchoolRegisterSender({ userId, collect }: { userId: string; collect: () => Promise<RegisterPage[]> }) {
   const [message, setMessage] = useState("");
+  const [rejected, setRejected] = useState<{ id: string; rejected_at: string | null; rejection_reason: string | null }[]>([]);
+  const [reviewError, setReviewError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const read = () => {
+      void Promise.resolve(supabase.from("school_register_submissions").select("id,rejected_at,rejection_reason")
+        .eq("sender_id", userId).not("rejected_at", "is", null).order("rejected_at", { ascending: false }).limit(10))
+        .then(({ data, error }) => {
+          if (!active) return;
+          setReviewError(!!error);
+          if (!error) setRejected(data ?? []);
+        }).catch(() => { if (active) setReviewError(true); });
+    };
+    read();
+    const timer = window.setInterval(read, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [userId]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const retry = () => { void flushRegisterPages(userId).catch(() => {}); };
@@ -50,25 +67,39 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
       <Button variant="outline" disabled={busy} onClick={() => void send(false)}>إعادة إرسال الصفحات المعلّقة</Button>
     </div>
     {message && <p role="status">{message}</p>}
+    {reviewError && <p className="text-sm text-muted-foreground">تعذر تحميل قرارات المديرية.</p>}
+    {rejected.length > 0 && <details>
+      <summary className="cursor-pointer text-sm font-semibold">الإرساليات المرفوضة من المديرية</summary>
+      <ul className="mt-2 space-y-1 text-sm">{rejected.map((entry) => <li key={entry.id}>
+        {entry.rejected_at && new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" }).format(new Date(entry.rejected_at))}
+        {" · "}{entry.rejection_reason}
+      </li>)}</ul>
+    </details>}
   </div>;
 }
 
-function PagesTable({ rows }: { rows: RegisterPage[] }) {
+type ApprovedPage = RegisterPage & { sourceId: string };
+
+function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: (row: RegisterPage) => React.ReactNode }) {
   return <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
-    <thead><tr>{["السجل","الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}</tr></thead>
+    <thead><tr>{["السجل","الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}
+      {actions && <th>الإجراءات</th>}</tr></thead>
     <tbody>{rows.map((row) => <tr key={row.category + "/" + row.page}><td>{categoryNames[row.category] ?? row.category}</td>
-      <td>{row.page}</td><td>{row.name}</td><td>{row.unit || "—"}</td><td>{row.balance}</td><td>{row.existing}</td></tr>)}</tbody>
+      <td>{row.page}</td><td>{row.name}</td><td>{row.unit || "—"}</td><td>{row.balance}</td><td>{row.existing}</td>{actions && <td>{actions(row)}</td>}</tr>)}</tbody>
   </table></div>;
 }
 
-export default function SchoolRegisterMatching({ school, name }: { school: string; name: string }) {
+export default function SchoolRegisterMatching({ school, name, view }: { school: string; name: string; view: "incoming" | "approved" }) {
   const [pending, setPending] = useState<{ id: string; snapshot: boolean; entries: RegisterPage[]; created_at: string }[]>([]);
-  const [rows, setRows] = useState<RegisterPage[]>([]);
+  const [rows, setRows] = useState<ApprovedPage[]>([]);
+  const [removal, setRemoval] = useState<{ key: string; busy: boolean }>();
   const [category, setCategory] = useState("");
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [approving, setApproving] = useState("");
+  const [rejection, setRejection] = useState("");
+  const [reason, setReason] = useState("");
   const [preview, setPreview] = useState("");
   const [offset, setOffset] = useState(0);
 
@@ -77,62 +108,116 @@ export default function SchoolRegisterMatching({ school, name }: { school: strin
     setLoading(true);
     void (async () => {
       const [incoming, approved] = await Promise.all([
-        supabase.from("school_register_submissions").select("id,snapshot,entries,created_at")
-          .eq("school_code", school).is("approved_at", null).order("created_at").order("id").limit(30),
-        (() => {
-          let query = supabase.from("directorate_school_register").select("material").eq("school_code", school);
+        view === "incoming" ? supabase.from("school_register_submissions").select("id,snapshot,entries,created_at")
+          .eq("school_code", school).is("approved_at", null).is("rejected_at", null).order("created_at").order("id").limit(30) : null,
+        view === "approved" ? (() => {
+          let query = supabase.from("directorate_school_register").select("material,source_id").eq("school_code", school);
           if (category) query = query.eq("category", category);
           return query.order("category").order("page").range(offset, offset + 99);
-        })(),
+        })() : null,
       ]);
       if (!active) return;
-      if (incoming.error || approved.error) { setStatus("تعذر تحميل سجلات المطابقة."); return; }
-      setPending(incoming.data.map((item) => ({ ...item, entries: item.entries as RegisterPage[] })));
-      setRows(approved.data.map((item) => item.material as RegisterPage));
+      if (incoming?.error || approved?.error) { setStatus("تعذر تحميل سجلات المطابقة."); return; }
+      setPending((incoming?.data ?? []).map((item) => ({ ...item, entries: item.entries as RegisterPage[] })));
+      setRows((approved?.data ?? []).map((item) => ({ ...(item.material as RegisterPage), sourceId: item.source_id })));
     })().catch(() => { if (active) setStatus("تعذر الاتصال بسجلات المطابقة."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [school, revision, category, offset]);
+  }, [school, revision, category, offset, view]);
 
-  async function approve(id: string) {
+  async function remove(row: ApprovedPage) {
+    if (removal?.busy) return;
+    const key = row.category + "/" + row.page;
+    setRemoval({ key, busy: true });
+    setStatus("");
+    try {
+      const { error } = await supabase.rpc("remove_approved_school_register_page", {
+        p_school: school, p_category: row.category, p_page: row.page, p_source: row.sourceId,
+      });
+      if (error) throw error;
+      setRows((current) => current.filter((entry) => !(entry.category === row.category && entry.page === row.page)));
+      setStatus("تم حذف المادة من سجل المديرية. بقي سجل المدرسة محفوظًا.");
+      setRemoval(undefined);
+      setRevision((value) => value + 1);
+    } catch {
+      setStatus("تعذر حذف المادة. حدّث السجل إذا تغيّرت المادة منذ فتح الصفحة.");
+      setRemoval({ key, busy: false });
+    }
+  }
+
+  async function decide(id: string, reject = false) {
     if (approving) return;
     setApproving(id);
     setStatus("");
     try {
-      const { error } = await supabase.rpc("approve_school_register_pages", { p_id: id });
+      const { error } = reject
+        ? await supabase.rpc("reject_school_register_pages", { p_id: id, p_reason: reason.trim() })
+        : await supabase.rpc("approve_school_register_pages", { p_id: id });
       if (error) throw error;
-      setStatus("تم اعتماد المواد بنفس السجل ورقم الصفحة.");
+      setStatus(reject ? "تم رفض الإرسالية وحفظ السبب للمدرسة." : "تم اعتماد المواد بنفس السجل ورقم الصفحة.");
+      setRejection("");
+      setReason("");
       setRevision((value) => value + 1);
-    } catch { setStatus("تعذر اعتماد الإرسالية."); }
+    } catch { setStatus("تعذر حفظ القرار. حدّث الوارد وتحقق من حالة الإرسالية."); }
     finally { setApproving(""); }
   }
 
   return <section className="space-y-4 rounded-xl border bg-white p-4">
-    <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">سجلات المطابقة — {name}</h3>
-      <Button variant="outline" onClick={() => { setStatus(""); setRevision(revision + 1); }}>تحديث الوارد</Button>
+    <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{view === "incoming" ? "الوارد والاعتماد" : "سجلات المديرية المعتمدة"} — {name}</h3>
+      <Button variant="outline" onClick={() => { setStatus(""); setRevision(revision + 1); }}>{view === "incoming" ? "تحديث الوارد" : "تحديث السجلات"}</Button>
     </div>
     {loading && <p role="status">جارٍ التحميل…</p>}
     {status && <p role="status">{status}</p>}
+    {view === "incoming" ? <>
     <h4 className="font-semibold">مواد واردة بانتظار الاعتماد</h4>
     {!loading && !pending.length && <p>لا يوجد وارد بانتظار الاعتماد.</p>}
     {pending.map((item) => <article key={item.id} className="space-y-2 rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="me-auto">{item.snapshot ? "سجلات المدرسة الحالية" : item.entries[0]?.name} · {item.entries.length} مادة · {new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" }).format(new Date(item.created_at))}</span>
         <Button size="sm" variant="outline" onClick={() => setPreview(preview === item.id ? "" : item.id)}>عرض التفاصيل</Button>
-        <Button size="sm" disabled={!!approving || loading} onClick={() => void approve(item.id)}>اعتماد في سجل المديرية</Button>
+        <Button size="sm" disabled={!!approving || loading} onClick={() => void decide(item.id)}>اعتماد في سجل المديرية</Button>
+        <Button size="sm" variant="outline" disabled={!!approving || loading} onClick={() => { setRejection(item.id); setReason(""); }}>رفض الاعتماد</Button>
       </div>
+      {rejection === item.id && <form className="space-y-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (reason.trim()) void decide(item.id, true);
+      }}>
+        <label className="block text-sm">سبب الرفض
+          <textarea className="mt-1 block w-full rounded border bg-background p-2" maxLength={500} required
+            value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        <div className="flex gap-2">
+          <Button type="submit" variant="destructive" size="sm" disabled={!!approving || !reason.trim()}>تأكيد الرفض</Button>
+          <Button type="button" variant="outline" size="sm" disabled={!!approving} onClick={() => setRejection("")}>إلغاء</Button>
+        </div>
+      </form>}
       {preview === item.id && <PagesTable rows={item.entries} />}
     </article>)}
-    <h4 className="font-semibold">مواد مدرسة معتمدة في سجلات المديرية</h4>
+    </> : <>
     <label className="block text-sm">السجل
       <select className="ms-2 rounded border bg-background p-2" value={category} onChange={(event) => {
         setCategory(event.target.value); setOffset(0);
       }}><option value="">جميع السجلات</option>{Object.entries(categoryNames).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
     </label>
-    {!loading && (rows.length ? <PagesTable rows={rows} /> : <p>لا توجد مواد معتمدة ضمن هذا الاختيار.</p>)}
+    {!loading && (rows.length ? <PagesTable rows={rows} actions={(row) => {
+      const key = row.category + "/" + row.page;
+      if (removal?.key !== key) return <Button type="button" size="sm" variant="outline" disabled={removal?.busy}
+        onClick={() => setRemoval({ key, busy: false })}>حذف</Button>;
+      return <div className="space-y-1 text-sm">
+        <p>حذف {row.name} من سجل المديرية؟</p>
+        <div className="flex flex-wrap gap-1">
+          <Button type="button" size="sm" variant="destructive" disabled={removal.busy} onClick={() => {
+            const approved = rows.find((entry) => entry.category === row.category && entry.page === row.page);
+            if (approved) void remove(approved);
+          }}>تأكيد الحذف</Button>
+          <Button type="button" size="sm" variant="outline" disabled={removal.busy} onClick={() => setRemoval(undefined)}>إلغاء</Button>
+        </div>
+      </div>;
+    }} /> : <p>لا توجد مواد معتمدة ضمن هذا الاختيار.</p>)}
     <div className="flex gap-2">
       {offset > 0 && <Button variant="outline" disabled={loading} onClick={() => setOffset(offset - 100)}>السابق</Button>}
       {rows.length === 100 && <Button variant="outline" disabled={loading} onClick={() => setOffset(offset + 100)}>التالي</Button>}
     </div>
+    </>}
   </section>;
 }

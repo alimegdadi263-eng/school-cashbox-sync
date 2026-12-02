@@ -15,11 +15,11 @@ export type Database = {
   public: {
     Tables: {
       school_register_submissions: {
-        Row: { id: string; school_code: string; sender_id: string; snapshot: boolean; entries: Json; created_at: string; approved_at: string | null; approved_by: string | null }
+        Row: { id: string; school_code: string; sender_id: string; snapshot: boolean; entries: Json; created_at: string; approved_at: string | null; approved_by: string | null; rejected_at: string | null; rejected_by: string | null; rejection_reason: string | null }
         Insert: never; Update: never; Relationships: []
       }
       directorate_school_register: {
-        Row: { school_code: string; category: string; page: number; material: Json; source_id: string; source_created_at: string }
+        Row: { school_code: string; category: string; page: number; material: Json; source_id: string; source_created_at: string; removed_at: string | null }
         Insert: never; Update: never; Relationships: []
       }
       directorate_employee_receipts: {
@@ -475,6 +475,8 @@ export type Database = {
       }
       list_pending_school_registers: { Args: Record<PropertyKey, never>; Returns: { school_code: string; pending: number }[] }
       submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
+      remove_approved_school_register_page: { Args: { p_school: string; p_category: string; p_page: number; p_source: string }; Returns: undefined }
+      reject_school_register_pages: { Args: { p_id: string; p_reason: string }; Returns: undefined }
       approve_school_register_pages: { Args: { p_id: string }; Returns: undefined }
       save_directorate_employee_receipt: { Args: { p_id: string; p_details: Json; p_entries: Json }; Returns: undefined }
       remove_school_report: { Args: { p_report: string; p_school: string }; Returns: undefined }
