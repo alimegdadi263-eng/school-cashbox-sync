@@ -391,30 +391,6 @@ export type Database = {
           },
         ]
       }
-      school_principal_directory: {
-        Row: {
-          national_number: string
-          principal_name: string
-        }
-        ComputedFields: never
-        Insert: {
-          national_number: string
-          principal_name: string
-        }
-        Update: {
-          national_number?: string
-          principal_name?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "school_principal_directory_national_number_fkey"
-            columns: ["national_number"]
-            isOneToOne: true
-            referencedRelation: "directorate_school_directory"
-            referencedColumns: ["national_number"]
-          },
-        ]
-      }
       school_section_access: {
         Row: {
           sections: string[]
@@ -480,8 +456,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      remove_school_report: { Args: { p_report: string; p_school: string }; Returns: undefined }
       send_school_library: { Args: { p_id: string; p_entries: Json }; Returns: undefined }
-      get_school_library: { Args: { p_school: string }; Returns: { items: Json; created_at: string }[] }
+      get_school_library: { Args: { p_school: string }; Returns: { items: Json; created_at: string; id: string }[] }
+      get_my_school_identity: { Args: Record<PropertyKey, never>; Returns: { school_name: string; principal_name: string | null }[] }
       add_directorate_material:
         | {
             Args: {
@@ -547,13 +525,6 @@ export type Database = {
           name: string
           page_no: number
           unit: string
-        }[]
-      }
-      get_my_school_identity: {
-        Args: Record<PropertyKey, never>
-        Returns: {
-          principal_name: string
-          school_name: string
         }[]
       }
       has_role: {

@@ -14,6 +14,7 @@ export type InventoryLine = {
 export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register" | "library_register";
 export type InventoryReport = {
   id: string;
+  sender_id?: string;
   kind: ReportKind;
   note: string;
   parent_id: string | null;

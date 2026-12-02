@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Printer } from "lucide-react";
+import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { lanLoad, lanSave, useLanSync } from "@/hooks/useLanStorage";
@@ -194,8 +195,8 @@ function EntryForm({ item, nextSerial, onSubmit, onCancel }: {
   </form>;
 }
 
-export function DirectorateLibrary({ school, schoolName }: { school: string; schoolName: string }) {
-  const [data, setData] = useState<{ rows: SharedLibraryEntry[]; date: string } | null>();
+export function DirectorateLibrary({ school, schoolName, canRemove = false }: { school: string; schoolName: string; canRemove?: boolean }) {
+  const [data, setData] = useState<{ rows: SharedLibraryEntry[]; date: string; id: string } | null>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
@@ -206,7 +207,7 @@ export function DirectorateLibrary({ school, schoolName }: { school: string; sch
     void Promise.resolve(supabase.rpc("get_school_library", { p_school: school })).then(({ data: result, error: failure }) => {
       if (!active) return;
       if (failure) setError(true);
-      else setData(result?.[0] ? { rows: result[0].items as SharedLibraryEntry[], date: result[0].created_at } : null);
+      else setData(result?.[0] ? { rows: result[0].items as SharedLibraryEntry[], date: result[0].created_at, id: result[0].id } : null);
     }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [school, revision]);
@@ -215,6 +216,9 @@ export function DirectorateLibrary({ school, schoolName }: { school: string; sch
     <h3 className="font-bold">سجل المكتبة — {schoolName}</h3>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setRevision(revision + 1)}>تحديث السجل</Button>
       <Button variant="outline" disabled={!data?.rows.length} onClick={() => setPrinting(true)}>طباعة سجل المكتبة</Button>
+      {canRemove && data?.id && <RemoveSchoolReportButton key={data.id} report={data.id} {...{ school, schoolName }}
+        date={new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" }).format(new Date(data.date))}
+        onRemoved={() => { setData(undefined); setRevision((value) => value + 1); }} />}
     </div>
     {error ? <p role="alert">تعذر تحميل سجل المكتبة.</p> : data === undefined ? <p>جارٍ التحميل…</p> :
       !data ? <p>المدرسة لسه ما أرسلت سجل المكتبة.</p> : <>

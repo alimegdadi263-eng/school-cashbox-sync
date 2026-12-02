@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
+import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
 import type { Duty } from "@/lib/directorateSupplies";
@@ -28,7 +29,7 @@ const categories: Record<string, string> = {
   chemistry_lab: "مختبر الكيمياء", textbooks: "الكتب المدرسية", other: "مواد أخرى",
 };
 const dateFormat = new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" });
-const reportFields = "id,kind,note,parent_id,items,created_at";
+const reportFields = "id,sender_id,kind,note,parent_id,items,created_at";
 const fieldStyle = "w-full rounded-md border border-input bg-background px-3 py-2";
 
 type Props = {
@@ -373,6 +374,18 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     }));
   }
 
+  function mayRemove(report: InventoryReport) {
+    return (staffDuty === "head" || (!directorate && report.sender_id === userId)) &&
+      ["inventory", "school_register", "library_register"].includes(report.kind);
+  }
+
+  function onReportRemoved(id: string) {
+    setReports((current) => current.filter((report) => report.id !== id));
+    setLatest((current) => current?.id === id ? null : current);
+    setNotice("تم حذف التقرير من القوائم.");
+    setRevision((value) => value + 1);
+  }
+
   const items = (latest?.items ?? []) as InventoryLine[];
   const availableCategories = [...new Set(items.map((item) => item.category))];
   const categoryCounts = new Map<string, number>();
@@ -382,7 +395,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     (!categoryFilter || item.category === categoryFilter) && item.name.toLowerCase().includes(itemQuery),
   );
   const visibleReports = reports.slice(0, limit).filter((report) =>
-    report.kind !== "library_register" && (!directorate || (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind))),
+    !directorate || (report.kind !== "library_register" &&
+      (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind))),
   );
   const views = [
     { id: "inventory", label: staffDuty ? "سجلات المواد المدرسية" : "الجرد الحالي", icon: Archive },
@@ -432,6 +446,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       <Button type="button" variant="outline" onClick={() => setRevision((value) => value + 1)}>تحديث التقارير</Button>
     </div>}
     {loading && <p role="status">جارٍ تحميل التقارير…</p>}
+    {staffDuty === "head" && view !== "messages" && notice && <p role="status">{notice}</p>}
     {readError && <p role="alert">تعذر تحميل التقارير. تحقق من اتصال الإنترنت وحاول مرة ثانية.</p>}
     <section hidden={directorate && view !== "inventory"} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
       <h3 className="font-semibold">{staffDuty ? "تصنيفات المدرسة حسب آخر جرد مُرسل" : "آخر جرد أرسلته المدرسة"}</h3>
@@ -445,7 +460,11 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       {latest ? <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{dateFormat.format(new Date(latest.created_at))}</p>
-          {directorate && <Button type="button" variant="outline" className="gap-2" onClick={() => setPrintReport({ ...latest })}><Printer size={16}/>طباعة تقرير مروّس</Button>}
+          <div className="flex flex-wrap gap-2">
+            {directorate && <Button type="button" variant="outline" className="gap-2" onClick={() => setPrintReport({ ...latest })}><Printer size={16}/>طباعة تقرير مروّس</Button>}
+            {mayRemove(latest) && <RemoveSchoolReportButton key={latest.id} report={latest.id} {...{ school, schoolName }}
+              date={dateFormat.format(new Date(latest.created_at))} onRemoved={() => onReportRemoved(latest.id)} />}
+          </div>
         </div>
         {directorate && items.length > 0 && <div className="grid gap-3 rounded-lg bg-[#f3f7f3] p-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span>البحث في الأصناف</span>
@@ -463,7 +482,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           : <InventoryTable items={directorate ? visibleItems : items} />}
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
-    {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} />}
+    {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
     {canSend && <form id="inventory-report-form" hidden={directorate && view !== "messages"} onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
@@ -522,7 +541,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       {!loading && !readError && !visibleReports.length && <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">لا توجد نتائج في هذا القسم ضمن السجل المعروض.</p>}
       {visibleReports.map((report) => {
         const isMessage = report.kind.endsWith("_message");
-        const fromSchool = report.kind === "inventory" || report.kind === "school_register" || report.kind === "reply" || report.kind === "school_message";
+        const fromSchool = report.kind === "inventory" || report.kind === "library_register" || report.kind === "school_register" || report.kind === "reply" || report.kind === "school_message";
         const canRespond = canSend && Boolean(directorate) === fromSchool;
         const related = reports.find((entry) => entry.id === report.parent_id);
         return <article key={report.id} className="space-y-2 rounded-xl border bg-white p-4">
@@ -537,6 +556,9 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           </details>}
           <div className="flex flex-wrap gap-2">
             {directorate && <Button variant="outline" size="sm" onClick={() => setPrintReport({ ...report })}>طباعة بترويسة المديرية</Button>}
+            {mayRemove(report) &&
+              <RemoveSchoolReportButton report={report.id} {...{ school, schoolName }} date={dateFormat.format(new Date(report.created_at))}
+                onRemoved={() => onReportRemoved(report.id)} />}
           {canRespond && <Button variant="outline" size="sm" disabled={busy || pending} onClick={() => {
             setTarget(report);
             setKind(isMessage ? (directorate ? "directorate_message" : "school_message") : (directorate ? "feedback" : "reply"));
