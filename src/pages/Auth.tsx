@@ -9,6 +9,14 @@ import { ArrowLeft, CalendarDays, ClipboardList, LockKeyhole, Mail, School, User
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_DURATION = 60_000; // 1 minute
 
+async function signInWithSchoolNumber(number: string, password: string) {
+  const result = await supabase.functions.invoke<{ access_token: string; refresh_token: string }>("school-number-sign-in", {
+    body: { number, password },
+  });
+  if (result.error || !result.data?.access_token || !result.data.refresh_token) return result.error ?? new Error("Invalid session");
+  return (await supabase.auth.setSession(result.data)).error;
+}
+
 export default function Auth() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,8 +50,10 @@ export default function Auth() {
     }
 
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail || trimmedEmail.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      toast({ title: "خطأ", description: "بريد إلكتروني غير صالح", variant: "destructive" });
+    const number = trimmedEmail.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+    const byNationalNumber = /^[0-9]{6}$/.test(number);
+    if (!trimmedEmail || trimmedEmail.length > 255 || (!byNationalNumber && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))) {
+      toast({ title: "خطأ", description: "أدخل البريد الإلكتروني أو الرقم الوطني للمدرسة (6 أرقام)", variant: "destructive" });
       return;
     }
     if (password.length < 6 || password.length > 128) {
@@ -53,7 +63,8 @@ export default function Auth() {
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email: trimmedEmail, password });
+      const error = byNationalNumber ? await signInWithSchoolNumber(number, password) :
+        (await supabase.auth.signInWithPassword({ email: trimmedEmail, password })).error;
       if (error) {
         attemptsRef.current += 1;
         if (attemptsRef.current >= MAX_ATTEMPTS) {
@@ -94,10 +105,10 @@ export default function Auth() {
         <div className="px-8 py-8">
           <form onSubmit={handleLogin} className="space-y-5">
             <div className="space-y-2">
-              <Label className="pr-1 text-sm font-semibold text-primary">البريد الإلكتروني</Label>
+              <Label className="pr-1 text-sm font-semibold text-primary">الرقم الوطني للمدرسة أو البريد الإلكتروني</Label>
               <div className="relative">
                 <Mail className="absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-secondary-foreground/70" />
-                <Input className="h-12 rounded-lg border-border bg-background pr-10 focus-visible:ring-accent" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="أدخل البريد الإلكتروني" required />
+                <Input className="h-12 rounded-lg border-border bg-background pr-10 focus-visible:ring-accent" type="text" autoComplete="username" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="الرقم الوطني أو البريد الإلكتروني" required />
               </div>
             </div>
             <div className="space-y-2">

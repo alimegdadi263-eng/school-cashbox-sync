@@ -14,7 +14,7 @@ export type Database = {
   }
   public: {
     Tables: {
-      directorate_school_directory: { Row: { directorate_code: string; list_order: number; name: string }; Insert: never; Update: never; Relationships: [] }
+      directorate_school_directory: { Row: { directorate_code: string; list_order: number; name: string; national_number: string | null }; Insert: never; Update: never; Relationships: [] }
       directorate_staff: { Row: { user_id: string; directorate_code: string; duty: "head" | "custody" | "supplies" | "records" }; Insert: never; Update: never; Relationships: [] }
       directorate_materials: { Row: { id: string; directorate_code: string; desk: "custody" | "supplies"; register: "furniture" | "seals" | "consumables" | "nutrition" | "licenses"; page_no: number; name: string; unit: string }; Insert: never; Update: never; Relationships: [] }
       directorate_movements: { Row: { id: string; material_id: string; direction: "receive" | "issue" | "dispose"; posted_on: string; reference: string; party: string; quantity: number; serial_from: number | null; serial_to: number | null; signed_by: string | null; recorded_at: string; revision_at: string | null; school_code: string | null; parent_id: string | null; created_by: string | null }; Insert: never; Update: never; Relationships: [] }
@@ -198,6 +198,7 @@ export type Database = {
       list_school_deliveries: { Args: { p_school: string; p_before?: string }; Returns: { id: string; name: string; unit: string; register: string;
         posted_on: string; reference: string; quantity: number; direction: "receive" | "issue"; recorded_at: string }[] }
       compare_school_supplies: { Args: { p_school: string }; Returns: { name: string; unit: string; issued: number; item_names_found: number; reported: number | null }[] }
+      link_school_national_login: { Args: { p_number: string; p_user: string }; Returns: undefined }
       list_inventory_admin: { Args: Record<PropertyKey, never>; Returns: Json }
       save_inventory_admin: {
         Args: { action: string; code: string; account_id?: string; school_name?: string; directorate?: string }

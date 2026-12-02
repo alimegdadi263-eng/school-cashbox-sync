@@ -15,7 +15,8 @@ const directorate = "DIRECTORATE-01";
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3";
 
 export default function InventoryAdmin() {
-  const [directory, setDirectory] = useState<string[]>([]);
+  const [directory, setDirectory] = useState<{ name: string; national_number: string | null }[]>([]);
+  const [nationalNumber, setNationalNumber] = useState("");
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [portalAccount, setPortalAccount] = useState("");
   const [schoolAccount, setSchoolAccount] = useState("");
@@ -33,8 +34,8 @@ export default function InventoryAdmin() {
   }
 
   useEffect(() => {
-    void supabase.from("directorate_school_directory").select("name").eq("directorate_code", directorate)
-      .order("list_order").then(({ data }) => setDirectory(data?.map((entry) => entry.name) ?? []));
+    void supabase.from("directorate_school_directory").select("name,national_number").eq("directorate_code", directorate)
+      .order("list_order").then(({ data }) => setDirectory(data ?? []));
     void load().catch(() => setNotice("تعذر تحميل إدارة الربط. تأكد من تطبيق تحديث قاعدة البيانات."));
   }, []);
 
@@ -70,6 +71,23 @@ export default function InventoryAdmin() {
     if (schoolAccount && schoolName.trim()) void save("school", schoolCode.trim().toUpperCase(), schoolAccount, schoolName);
   }
 
+  async function linkNationalNumber() {
+    if (busy || !schoolAccount || !nationalNumber) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const { error } = await supabase.rpc("link_school_national_login", { p_number: nationalNumber, p_user: schoolAccount });
+      if (error) throw error;
+      await load();
+      setNationalNumber("");
+      setNotice("تم ربط حساب المدرسة بالمديرية وبالرقم الوطني. تستخدم المدرسة كلمة مرورها الخاصة.");
+    } catch {
+      setNotice("تعذر الربط. تأكد من اختيار حساب المدرسة الصحيح وأن الرقم غير مربوط بحساب آخر.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!registry) return <p role="status">{notice || "جارٍ تحميل إعدادات الربط…"}</p>;
 
   const schools = registry.schools.filter((school) => school.directorate_code === directorate);
@@ -102,6 +120,7 @@ export default function InventoryAdmin() {
             const code = registry.members.find((member) => member.user_id === id)?.school_code ?? "";
             const school = schools.find((entry) => entry.code === code);
             setSchoolAccount(id);
+            setNationalNumber("");
             setSchoolCode(code);
             setSchoolName(school?.name ?? registry.accounts.find((account) => account.id === id)?.name ?? "");
           }}>
@@ -114,12 +133,21 @@ export default function InventoryAdmin() {
         <label className="block space-y-1"><span>اسم المدرسة</span>
           <Input list="directorate-school-names" value={schoolName} disabled={busy} onChange={(event) => setSchoolName(event.target.value)} maxLength={150} required />
         </label>
-        <datalist id="directorate-school-names">{directory.map((name) => <option value={name} key={name} />)}</datalist>
+        <datalist id="directorate-school-names">{directory.map(({ name }) => <option value={name} key={name} />)}</datalist>
         <label className="block space-y-1"><span>رمز المدرسة بالأحرف الإنجليزية والأرقام</span>
           <Input value={schoolCode} disabled={busy} dir="ltr" placeholder="SCHOOL-02" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,39}" maxLength={40}
             onChange={(event) => setSchoolCode(event.target.value.toUpperCase())} required />
         </label>
         <Button type="submit" disabled={busy}>حفظ ربط المدرسة</Button>
+        <label className="block space-y-1"><span>الرقم الوطني من دليل المدارس</span>
+          <select className={selectClass} value={nationalNumber} disabled={busy} onChange={(event) => setNationalNumber(event.target.value)}>
+            <option value="">اختر المدرسة من الدليل</option>
+            {directory.filter(({ national_number }) => national_number).map(({ name, national_number }) =>
+              <option key={national_number} value={national_number!}>{name} — {national_number}</option>)}
+          </select>
+        </label>
+        <Button type="button" variant="outline" disabled={busy || !schoolAccount || !nationalNumber}
+          onClick={() => void linkNationalNumber()}>ربط الحساب بالرقم الوطني</Button>
       </form>
     </div>
     <DirectorateStaffAdmin code={directorate} accounts={registry.accounts.filter((account) =>

@@ -12,6 +12,11 @@ import type { InventorySchool } from "@/lib/inventoryExchange";
 const selectStyle = "h-10 w-full rounded-md border border-input bg-white px-2";
 const registers = Object.keys(registerNames) as Register[];
 const movementNames = { receive: "استلام", issue: "إخراج", dispose: "إتلاف" };
+const documentLabels = {
+  receive: "رقم مستند الإدخال",
+  issue: "رقم مستند الإخراج",
+  dispose: "رقم محضر الإتلاف",
+};
 type TransferTarget = { id: string; name: string; unit: string; page_no: number };
 type Options = { schools: InventorySchool[]; custody: TransferTarget[] };
 type MovementDraft = Database["public"]["Functions"]["post_directorate_movement"]["Args"];
@@ -42,14 +47,14 @@ function RegisterTable({ material, movements, actions }: {
   let balance = 0;
   return <table className="stock-register-table w-full text-sm">
     <thead>
-      <tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم مستند الإدخال أو الإخراج</th>
+      <tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>نوع المستند ورقمه</th>
         <th rowSpan={2}>الجهة المسلّمة أو المستلمة</th><th colSpan={3} scope="colgroup">الكميات</th>{actions && <th rowSpan={2}>الإجراءات</th>}</tr>
       <tr><th scope="col">المستلمة</th><th scope="col">المصروفة</th><th scope="col">الرصيد</th></tr>
     </thead>
     <tbody>{movements.map((entry) => {
       const received = entry.direction === "receive";
       balance += Math.round(entry.quantity * 1000) * (received ? 1 : -1);
-      return <tr key={entry.id}><td>{entry.posted_on}</td><td>{entry.reference}</td>
+      return <tr key={entry.id}><td>{entry.posted_on}</td><td><span className="block text-xs">{documentLabels[entry.direction]}</span>{entry.reference}</td>
         <td>{entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
         <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td>{actions && <td>{actions(entry)}</td>}</tr>;
     })}</tbody>
@@ -375,7 +380,7 @@ function MovementCorrection({ row, material, remove, onCancel, onSaved }: {
     <form className="space-y-3" onSubmit={save}>
       {!remove && <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={row.posted_on} required /></Field>
-        <Field label="رقم المستند"><Input name="reference" defaultValue={row.reference} maxLength={150} required /></Field>
+        <Field label={material?.register === "licenses" ? "بناءً على" : documentLabels[row.direction]}><Input name="reference" defaultValue={row.reference} maxLength={150} required /></Field>
         <Field label="الجهة"><Input name="party" defaultValue={row.party} maxLength={250} readOnly={!!row.school_code || row.party === "عهدة المديرية"} required /></Field>
         {material?.register === "licenses" ? <>
           <Field label="التسلسل من"><Input name="from" type="number" min={0} defaultValue={row.serial_from ?? ""} required /></Field>
@@ -438,10 +443,10 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
     <form onSubmit={submit} className="mt-3 space-y-3">
       <fieldset disabled={busy || !!pending} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {!disposalOnly && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
-          <option value="receive">{movementNames.receive}</option><option value="issue">{movementNames.issue}</option>
+          <option value="receive">إدخال (استلام)</option><option value="issue">{movementNames.issue}</option>
         </select></Field>}
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={ammanDate()} required /></Field>
-        <Field label={licenses ? "بناءً على" : direction === "dispose" ? "رقم محضر الإتلاف" : "رقم مستند الإدخال أو الإخراج"}><Input name="reference" maxLength={150} required /></Field>
+        <Field label={licenses ? "بناءً على" : documentLabels[direction]}><Input name="reference" maxLength={150} required /></Field>
         {supplies && <Field label={direction === "receive" ? "نوع الجهة المسلّمة" : "نوع الجهة المستلمة"}>
           <select className={selectStyle} value={route} onChange={(e) => setRoute(e.target.value)}>
             <option value="other">الوزارة أو جهة حكومية أو قسم في المديرية</option>

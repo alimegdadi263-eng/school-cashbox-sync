@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
+import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import SchoolSupplies from "@/components/SchoolSupplies";
 import type { Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -455,6 +456,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           : <InventoryTable items={directorate ? visibleItems : items} />}
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
+    {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
     {canSend && <form id="inventory-report-form" hidden={directorate && view !== "messages"} onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">

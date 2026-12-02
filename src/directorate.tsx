@@ -4,6 +4,7 @@ import { Archive, Files, Inbox, LockKeyhole, LogOut } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
+import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import DirectorateStock from "@/components/DirectorateStock";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
           <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}
       </nav>}
     </section>
+    {duty === "head" && <AnnualInventoryArchive directorate />}
     {activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> :
       <DirectorateStock key={activeView} duty={duty} desk={activeView}/>}
   </div>;
