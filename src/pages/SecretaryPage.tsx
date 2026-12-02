@@ -45,6 +45,16 @@ import {
 } from "@/lib/fillSecretaryForms";
 
 // ─── Types ───
+type SchoolStockMovement = {
+  id: string;
+  date: string;
+  reference: string;
+  party: string;
+  direction: "receive" | "issue";
+  quantity: number;
+  balance: number;
+};
+
 interface InventoryItem {
   id: string;
   serialNumber: number;
@@ -52,6 +62,9 @@ interface InventoryItem {
   actualBalance: number;
   existing: number;
   quantity?: number;
+  pageNumber?: number;
+  unit?: string;
+  movements?: SchoolStockMovement[];
   shortage: number;
   surplus: number;
   unitPrice: number;
@@ -207,6 +220,9 @@ function loadInventory(userId: string, category: string): InventoryItem[] {
         id: item.id || generateId(),
         serialNumber: item.serialNumber || 1,
         itemName: item.itemName || "",
+        pageNumber: item.pageNumber,
+        unit: typeof item.unit === "string" ? item.unit : undefined,
+        movements: Array.isArray(item.movements) ? item.movements : undefined,
         actualBalance,
         existing,
         shortage,
@@ -486,23 +502,58 @@ function InventoryTab({
     return null;
   };
 
-  const addItem = () => {
-    save([
-      ...items,
-      {
-        id: generateId(),
-        serialNumber: items.length + 1,
-        itemName: "",
-        actualBalance: 0,
-        existing: 0,
-        shortage: 0,
-        surplus: 0,
-        unitPrice: 0,
-        totalPrice: 0,
-        disposalQuantity: 0,
-      },
-    ]);
-  };
+  const [stockPage, setStockPage] = useState("");
+  const selectedStock = items.find((item) => item.id === stockPage);
+  const nextPage = Math.max(0, ...items.map((item) => item.pageNumber ?? item.serialNumber)) + 1;
+
+  function addStockPage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const pageNumber = Number(values.get("page"));
+    const itemName = String(values.get("name")).trim();
+    const unit = String(values.get("unit")).trim();
+    if (!itemName || !unit || !Number.isSafeInteger(pageNumber) || pageNumber < 1) return;
+    if (items.some((item) => (item.pageNumber ?? item.serialNumber) === pageNumber)) {
+      toast({ title: "رقم الصفحة مستخدم في هذا السجل", variant: "destructive" });
+      return;
+    }
+    const id = generateId();
+    save([...items, { id, serialNumber: pageNumber, pageNumber, itemName, unit,
+      actualBalance: 0, existing: 0, shortage: 0, surplus: 0, unitPrice: 0, totalPrice: 0, disposalQuantity: 0,
+    }]);
+    setStockPage(id);
+    form.reset();
+  }
+
+  function addStockMovement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedStock) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const quantity = Number(values.get("quantity"));
+    const direction = values.get("direction") === "issue" ? "issue" : "receive";
+    const party = String(values.get("party")).trim();
+    const reference = String(values.get("reference")).trim();
+    const date = String(values.get("date"));
+    if (!party || !reference || !date || !Number.isFinite(quantity) || quantity <= 0) return;
+    const delta = direction === "receive" ? quantity : -quantity;
+    const actualBalance = Math.round((selectedStock.actualBalance + delta) * 1000) / 1000;
+    const existing = Math.round((selectedStock.existing + delta) * 1000) / 1000;
+    if (actualBalance < 0 || existing < 0) {
+      toast({ title: "الكمية المصروفة أكبر من الرصيد أو الموجود", variant: "destructive" });
+      return;
+    }
+    const shortage = Math.max(0, Math.round((actualBalance - existing) * 1000) / 1000);
+    const surplus = Math.max(0, Math.round((existing - actualBalance) * 1000) / 1000);
+    const movement = { id: generateId(), date, reference, party, direction, quantity, balance: actualBalance } satisfies SchoolStockMovement;
+    save(items.map((item) => item.id !== stockPage ? item : { ...item, actualBalance, existing, shortage, surplus,
+      totalPrice: shortage * item.unitPrice,
+      disposalQuantity: getInitialDisposalQuantity(existing, shortage, item.disposalQuantity),
+      movements: [...(item.movements ?? []), movement],
+    }));
+    form.reset();
+  }
 
   const updateItem = (id: string, field: keyof InventoryItem, value: string | number) => {
     save(
@@ -964,11 +1015,55 @@ function InventoryTab({
           <Button size="sm" variant="outline" onClick={moveAllShortagesToDisposal} disabled={items.length === 0}>
             <ArrowRightLeft className="w-4 h-4 ml-1" /> ترحيل للإتلاف
           </Button>
-          <Button size="sm" onClick={addItem}>
-            <Plus className="w-4 h-4 ml-1" /> إضافة
-          </Button>
         </div>
       </div>
+
+      <section className="mb-4 space-y-4 rounded-xl border bg-card p-4">
+        <h3 className="font-bold text-primary">صفحات سجل {category.label}</h3>
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">إضافة صفحة مادة</summary>
+          <form onSubmit={addStockPage} className="mt-3 grid items-end gap-3 md:grid-cols-4">
+            <label className="text-sm">رقم الصفحة <Input key={nextPage} name="page" type="number" defaultValue={nextPage} min={1} required /></label>
+            <label className="text-sm">اسم المادة <Input name="name" maxLength={250} required /></label>
+            <label className="text-sm">الوحدة <Input name="unit" maxLength={60} required /></label>
+            <Button size="sm">حفظ صفحة المادة</Button>
+          </form>
+        </details>
+        {items.length > 0 && <label className="block text-sm">اختر صفحة السجل
+          <select className="mt-1 h-10 w-full rounded-md border bg-background px-2" value={selectedStock?.id ?? ""}
+            onChange={(event) => setStockPage(event.target.value)}>
+            <option value="">اختر المادة</option>
+            {items.map((item) => <option key={item.id} value={item.id}>{item.pageNumber ?? item.serialNumber} — {item.itemName}</option>)}
+          </select>
+        </label>}
+        {selectedStock && <div className="space-y-3">
+          <p className="font-semibold">صفحة {selectedStock.pageNumber ?? selectedStock.serialNumber} · {selectedStock.itemName} · الرصيد {selectedStock.actualBalance}</p>
+          <label className="block max-w-56 text-sm">الوحدة
+            <Input value={selectedStock.unit ?? ""} onChange={(event) => updateItem(selectedStock.id, "unit", event.target.value)} maxLength={60} />
+          </label>
+          <form key={selectedStock.id} onSubmit={addStockMovement} className="grid items-end gap-3 md:grid-cols-3">
+            <label className="text-sm">الحركة <select className="h-10 w-full rounded-md border bg-background px-2" name="direction">
+              <option value="receive">استلام</option><option value="issue">إخراج</option>
+            </select></label>
+            <label className="text-sm">التاريخ <Input name="date" type="date" defaultValue={format(new Date(), "yyyy-MM-dd")} required /></label>
+            <label className="text-sm">رقم مستند الإدخال أو الإخراج <Input name="reference" maxLength={150} required /></label>
+            <label className="text-sm">الجهة المسلّمة أو المستلمة <Input name="party" maxLength={250} required /></label>
+            <label className="text-sm">الكمية <Input name="quantity" type="number" min="0.001" max="1000000000" step="0.001" required /></label>
+            <Button size="sm">تسجيل الحركة</Button>
+          </form>
+          <div className="overflow-auto">
+            <table className="stock-register-table w-full text-sm">
+              <thead><tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم المستند</th><th rowSpan={2}>الجهة</th><th colSpan={3}>الكميات</th></tr>
+                <tr><th>مستلم</th><th>مصروف</th><th>رصيد</th></tr></thead>
+              <tbody>{selectedStock.movements?.map((move) => <tr key={move.id}>
+                <td>{move.date}</td><td>{move.reference}</td><td>{move.party}</td>
+                <td>{move.direction === "receive" ? move.quantity : ""}</td><td>{move.direction === "issue" ? move.quantity : ""}</td><td>{move.balance}</td>
+              </tr>)}</tbody>
+            </table>
+            {!selectedStock.movements?.length && <p className="mt-2 text-sm text-muted-foreground">لا توجد حركات مسجّلة لهذه الصفحة.</p>}
+          </div>
+        </div>}
+      </section>
 
       {items.length > 0 ? (
         <div className="border rounded-lg overflow-auto max-h-[600px]">

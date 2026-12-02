@@ -86,6 +86,22 @@ it("lets the records staff read school reports without showing write actions", a
   expect(screen.queryByRole("button", { name: "طلب تحديث جرد" })).toBeNull();
 });
 
+it("shows the school-system categories directly for records staff", async () => {
+  mocks.latest = {
+    id: "records", kind: "inventory", parent_id: null, note: "", created_at: "2026-12-01T10:00:00Z",
+    items: [
+      { category: "sports", name: "كرة تدريب", existing: 2 },
+      { category: "computers", name: "حاسوب المختبر", existing: 1 },
+    ],
+  };
+  render(<InventoryExchange directorate staffDuty="records" userId="records" />);
+  await screen.findByText("حاسوب المختبر");
+  fireEvent.click(screen.getByRole("button", { name: "المواد الرياضية (1)" }));
+  expect(screen.getByText("كرة تدريب")).toBeInTheDocument();
+  expect(screen.queryByText("حاسوب المختبر")).toBeNull();
+  expect(screen.getByRole("button", { name: "المواد المهنية (0)" })).toBeInTheDocument();
+});
+
 it("identifies missing Supabase inventory tables as a setup issue", async () => {
   mocks.missingTables = true;
   render(<InventoryExchange userId="test-school" />);

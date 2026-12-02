@@ -84,7 +84,7 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
   if (access === "loading") return <p role="status">جارٍ التحقق من صلاحية الجرد…</p>;
   if (access === "denied") return <p>هذا الحساب غير مفعّل لتبادل تقارير الجرد.</p>;
   if (access === "error") return <div className="space-y-3"><p role="alert">{accessMessage}</p><Button onClick={() => setReload(reload + 1)}>إعادة المحاولة</Button></div>;
-  if (!school) return <p>لا توجد مدارس مرتبطة بهذا الحساب.</p>;
+  if (!school && !staffDuty) return <p>لا توجد مدارس مرتبطة بهذا الحساب.</p>;
 
   const schoolName = schools.find((entry) => entry.code === school)?.name ?? school;
   const schoolReports = <SchoolReports key={userId + "/" + school}
@@ -121,9 +121,40 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
         {!visibleSchools.length && <p className="p-3 text-sm text-muted-foreground">لم تُطابق أي مدرسة البحث.</p>}
       </div>
     </aside>
-    <section className="min-w-0" aria-label="المدرسة المحددة">{schoolReports}</section>
+    <section className="min-w-0 space-y-4" aria-label="المدرسة المحددة">
+      {staffDuty && <DirectorateSchoolDirectory />}
+      {school ? schoolReports : <p>ما في مدارس مرتبطة لإرسال الجرد حاليًا.</p>}
+    </section>
   </div>;
 }
+function DirectorateSchoolDirectory() {
+  const [names, setNames] = useState<string[]>();
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState(false);
+  async function load() {
+    setError(false);
+    try {
+      const { data, error: failure } = await supabase.from("directorate_school_directory").select("name").order("list_order");
+      if (failure) throw failure;
+      setNames(data.map((entry) => entry.name));
+    } catch {
+      setError(true);
+    }
+  }
+  return <details className="space-y-3 rounded-xl border bg-white p-4" onToggle={(event) => {
+    if (event.currentTarget.open && !names) void load();
+  }}>
+    <summary className="cursor-pointer font-bold">دليل مدارس المديرية {names ? "(" + names.length + ")" : ""}</summary>
+    <p className="text-sm text-muted-foreground">الدليل يعرض جميع أسماء المدارس. لعرض الجرد، اختر مدرسة مرتبطة من قائمة المدارس.</p>
+    {error ? <Button variant="outline" onClick={() => void load()}>إعادة تحميل الدليل</Button> : !names ? <p>جارٍ التحميل…</p> :
+      <><label className="block text-sm">ابحث في الدليل
+        <input className={fieldStyle} value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label><ul className="max-h-60 list-disc space-y-1 overflow-auto ps-6 text-sm">
+        {names.filter((name) => name.includes(query.trim())).map((name) => <li key={name}>{name}</li>)}
+      </ul></>}
+  </details>;
+}
+
 function InventoryTable({ items }: { items: InventoryLine[] }) {
   if (!items.length) return <p className="text-muted-foreground">التقرير لا يحتوي على أصناف.</p>;
   return <div className="overflow-x-auto">
@@ -338,6 +369,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
 
   const items = (latest?.items ?? []) as InventoryLine[];
   const availableCategories = [...new Set(items.map((item) => item.category))];
+  const categoryCounts = new Map<string, number>();
+  for (const item of items) categoryCounts.set(item.category, (categoryCounts.get(item.category) ?? 0) + 1);
   const itemQuery = itemSearch.trim().toLowerCase();
   const visibleItems = items.filter((item) =>
     (!categoryFilter || item.category === categoryFilter) && item.name.toLowerCase().includes(itemQuery),
@@ -346,7 +379,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     !directorate || (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind)),
   );
   const views = [
-    { id: "inventory", label: "الجرد الحالي", icon: Archive },
+    { id: "inventory", label: staffDuty ? "سجلات المواد المدرسية" : "الجرد الحالي", icon: Archive },
     { id: "messages", label: "المراسلات", icon: Inbox },
     { id: "history", label: "سجل التقارير", icon: Files },
   ] as const;
@@ -393,7 +426,14 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     {loading && <p role="status">جارٍ تحميل التقارير…</p>}
     {readError && <p role="alert">تعذر تحميل التقارير. تحقق من اتصال الإنترنت وحاول مرة ثانية.</p>}
     <section hidden={directorate && view !== "inventory"} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
-      <h3 className="font-semibold">آخر جرد أرسلته المدرسة</h3>
+      <h3 className="font-semibold">{staffDuty ? "تصنيفات المدرسة حسب آخر جرد مُرسل" : "آخر جرد أرسلته المدرسة"}</h3>
+      {staffDuty && <nav aria-label="سجلات المواد المدرسية" className="flex flex-wrap gap-2">
+        <Button size="sm" variant={!categoryFilter ? "default" : "outline"} aria-pressed={!categoryFilter}
+          onClick={() => setCategoryFilter("")}>كل السجلات</Button>
+        {Object.entries(categories).map(([id, name]) => <Button key={id} size="sm"
+          variant={categoryFilter === id ? "default" : "outline"} aria-pressed={categoryFilter === id}
+          onClick={() => setCategoryFilter(id)}>{name}{latest ? " (" + (categoryCounts.get(id) ?? 0) + ")" : ""}</Button>)}
+      </nav>}
       {latest ? <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{dateFormat.format(new Date(latest.created_at))}</p>
@@ -403,12 +443,12 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           <label className="space-y-1 text-sm"><span>البحث في الأصناف</span>
             <input className={fieldStyle} value={itemSearch} onChange={(event) => setItemSearch(event.target.value)} />
           </label>
-          <label className="space-y-1 text-sm"><span>تصنيف الأصناف</span>
+          {!staffDuty && <label className="space-y-1 text-sm"><span>تصنيف الأصناف</span>
             <select className={fieldStyle} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
               <option value="">كل التصنيفات</option>
               {availableCategories.map((id) => <option key={id} value={id}>{categories[id] ?? id}</option>)}
             </select>
-          </label>
+          </label>}
         </div>}
         {directorate && items.length > 0 && !visibleItems.length
           ? <p className="text-sm text-muted-foreground">لا توجد أصناف تطابق البحث أو التصنيف.</p>

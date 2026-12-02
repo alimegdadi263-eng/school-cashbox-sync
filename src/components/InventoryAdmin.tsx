@@ -15,6 +15,7 @@ const directorate = "DIRECTORATE-01";
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3";
 
 export default function InventoryAdmin() {
+  const [directory, setDirectory] = useState<string[]>([]);
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [portalAccount, setPortalAccount] = useState("");
   const [schoolAccount, setSchoolAccount] = useState("");
@@ -32,6 +33,8 @@ export default function InventoryAdmin() {
   }
 
   useEffect(() => {
+    void supabase.from("directorate_school_directory").select("name").eq("directorate_code", directorate)
+      .order("list_order").then(({ data }) => setDirectory(data?.map((entry) => entry.name) ?? []));
     void load().catch(() => setNotice("تعذر تحميل إدارة الربط. تأكد من تطبيق تحديث قاعدة البيانات."));
   }, []);
 
@@ -109,8 +112,9 @@ export default function InventoryAdmin() {
           </select>
         </label>
         <label className="block space-y-1"><span>اسم المدرسة</span>
-          <Input value={schoolName} disabled={busy} onChange={(event) => setSchoolName(event.target.value)} maxLength={150} required />
+          <Input list="directorate-school-names" value={schoolName} disabled={busy} onChange={(event) => setSchoolName(event.target.value)} maxLength={150} required />
         </label>
+        <datalist id="directorate-school-names">{directory.map((name) => <option value={name} key={name} />)}</datalist>
         <label className="block space-y-1"><span>رمز المدرسة بالأحرف الإنجليزية والأرقام</span>
           <Input value={schoolCode} disabled={busy} dir="ltr" placeholder="SCHOOL-02" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,39}" maxLength={40}
             onChange={(event) => setSchoolCode(event.target.value.toUpperCase())} required />

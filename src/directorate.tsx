@@ -13,7 +13,7 @@ import "./index.css";
 
 function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
-  const [view, setView] = useState<"stock" | "schools">("stock");
+  const [view, setView] = useState<"custody" | "supplies" | "schools">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
 
@@ -35,17 +35,18 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   if (duty === undefined) return <p role="status">جارٍ تحميل صلاحيات قسم اللوازم…</p>;
   if (duty === null) return <InventoryExchange userId={userId} directorate />;
 
-  const canReadSchools = duty === "head" || duty === "records";
+  const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
   return <div className="space-y-5">
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
       <div><p className="text-sm font-semibold text-[#395c4a]">{staffDuties[duty].title}</p>
         <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{staffDuties[duty].name}</h2></div>
-      {canReadSchools && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
-        <Button variant={view === "stock" ? "default" : "outline"} aria-pressed={view === "stock"} onClick={() => setView("stock")}>سجلات المديرية</Button>
-        <Button variant={view === "schools" ? "default" : "outline"} aria-pressed={view === "schools"} onClick={() => setView("schools")}>السجلات ومطابقة المدارس</Button>
+      {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
+        {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"]] as const).map(([key, label]) =>
+          <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}
       </nav>}
     </section>
-    {view === "schools" && canReadSchools ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> : <DirectorateStock duty={duty}/>}
+    {activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> :
+      <DirectorateStock key={activeView} duty={duty} desk={activeView}/>}
   </div>;
 }
 
@@ -89,7 +90,7 @@ function Directorate() {
     }
   }
 
-  return <div className="directorate-shell min-h-screen bg-[#f3f6f3] text-[#142b20]" dir="rtl">
+  return <div className="directorate-shell min-h-screen bg-[#eef3ee] text-[#142b20]" dir="rtl">
     <header className="directorate-masthead border-b-[3px] border-[#c8a149] text-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-4">
@@ -101,6 +102,10 @@ function Directorate() {
             <h1 className="text-lg font-extrabold leading-tight sm:text-2xl">{directorateName}</h1>
             <p className="text-xs font-medium text-[#f0d99a] sm:text-sm">قسم اللوازم · جرد المدارس والمراسلات</p>
           </div>
+        </div>
+        <div className="rounded-xl border border-white/25 bg-white/10 px-4 py-3 sm:ms-auto">
+          <p className="text-xs text-[#f0d99a]">مدير التربية والتعليم</p>
+          <p className="mt-1 font-bold">الدكتور زياد الجراح</p>
         </div>
         {session && <Button variant="secondary" className="gap-2" disabled={working} onClick={() => void signOut()}>
           <LogOut size={16} /> تسجيل الخروج
@@ -114,8 +119,8 @@ function Directorate() {
           <DirectorateWorkspace key={session.user.id} userId={session.user.id} />
         </> :
         <div className="mx-auto grid max-w-5xl overflow-hidden rounded-2xl border border-[#d8e4db] bg-white sm:grid-cols-[1.1fr_1fr]">
-          <section className="bg-[#e8f0e9] p-5 sm:p-8 lg:p-10">
-            <h2 className="mb-5 text-2xl font-extrabold text-[#173e31]">بوابة المديرية</h2>
+          <section className="border-t-4 border-[#b28a37] bg-[#e6efe8] p-5 sm:p-8 lg:p-10">
+            <h2 className="mb-5 text-3xl font-extrabold text-[#173e31]">بوابة قسم اللوازم</h2>
             <ul className="space-y-4 text-sm font-semibold text-[#284e3d]">
               <li className="flex items-center gap-3"><Archive size={19}/> إدارة سجلات اللوازم والعهدة ومتابعة جرد المدارس</li>
               <li className="flex items-center gap-3"><Inbox size={19}/> مراسلة المدارس وطلب تحديث الجرد</li>

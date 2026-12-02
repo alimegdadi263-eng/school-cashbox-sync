@@ -67,8 +67,7 @@ async function loadMovements(materialId: string, disposalOnly: boolean) {
   }
 }
 
-export default function DirectorateStock({ duty }: { duty: Duty }) {
-  const [desk, setDesk] = useState<Material["desk"]>(duty === "supplies" ? "supplies" : "custody");
+export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Material["desk"] }) {
   const [register, setRegister] = useState<Register>("furniture");
   const [materials, setMaterials] = useState<Material[]>([]);
   const [materialId, setMaterialId] = useState("");
@@ -81,7 +80,7 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [print, setPrint] = useState(false);
-  const canWrite = duty === desk;
+  const canWrite = duty === desk || duty === "head";
   const material = materials.find((entry) => entry.id === materialId && entry.desk === desk && entry.register === register);
   const selectedId = material?.id;
 
@@ -110,7 +109,7 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
 
   useEffect(() => {
     let active = true;
-    if (duty === "supplies") void Promise.all([
+    if (canWrite && desk === "supplies") void Promise.all([
       supabase.from("inventory_schools").select("code,name").order("name"),
       supabase.rpc("find_custody_materials"),
     ]).then(([schools, custody]) => {
@@ -119,7 +118,7 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
       else setOptions({ schools: schools.data, custody: custody.data });
     }).catch(() => { if (active) setLoadError("تعذر تحميل وجهات التسليم."); });
     return () => { active = false; };
-  }, [duty, revision]);
+  }, [canWrite, desk, revision]);
 
   useEffect(() => {
     let active = true;
@@ -156,7 +155,7 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
     setNotice("");
     try {
       const { data, error } = await supabase.rpc("add_directorate_material", {
-        p_register: register, p_page: Number(values.get("page")), p_name: String(values.get("name")), p_unit: String(values.get("unit")),
+        p_register: register, ...(duty === "head" ? { p_desk: desk } : {}), p_page: Number(values.get("page")), p_name: String(values.get("name")), p_unit: String(values.get("unit")),
       });
       if (error) {
         setNotice(error.code === "23505" ? "رقم الصفحة مستخدم في هذا السجل." : "تعذر حفظ الصفحة. تحقق من الحقول والصلاحية.");
@@ -212,9 +211,6 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
-      {(duty === "head" || duty === "records") && (["custody", "supplies"] as const).map((key) =>
-        <Button key={key} variant={desk === key ? "default" : "outline"} aria-pressed={desk === key} disabled={busy}
-          onClick={() => { setDesk(key); setDisposals(false); setNotice(""); }}>{staffDuties[key].title}</Button>)}
       <Button variant={disposals ? "outline" : "default"} aria-pressed={!disposals} disabled={busy}
         onClick={() => { setDisposals(false); setNotice(""); }}><Archive size={16} className="me-2" /> السجلات</Button>
       {desk === "custody" && <Button variant={disposals ? "default" : "outline"} aria-pressed={disposals} disabled={busy}
@@ -255,6 +251,7 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
       </div>
       {material && movements && <p className="font-semibold">الرصيد الحالي {(balance ?? 0) / 1000} {material.unit}</p>}
       {material && canWrite && !disposals && <MovementForm key={material.id} {...{ material, options, busy, postMovement }} />}
+      {canWrite && movements && <MovementCorrection key={selectedId ?? "disposals"} rows={movements} materials={materials} onSaved={refresh} />}
       {!movements ? <p role="status">{loadError ? "البيانات غير متاحة." : "جارٍ تحميل الحركات…"}</p> :
         <><div className="overflow-x-auto">{table}</div>{!movements.length && <p className="text-sm text-muted-foreground">لا توجد حركات مسجّلة.</p>}</>}
     </article>}
@@ -267,6 +264,78 @@ export default function DirectorateStock({ duty }: { duty: Duty }) {
       {!movements?.length && <p>لا توجد حركات مسجّلة.</p>}
     </article>, document.body)}
   </section>;
+}
+
+function MovementCorrection({ rows, materials, onSaved }: { rows: Movement[]; materials: Material[]; onSaved: () => void }) {
+  const [id, setId] = useState("");
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const row = rows.find((entry) => entry.id === id && !entry.parent_id);
+  const material = materials.find((entry) => entry.id === row?.material_id);
+  if (!rows.some((entry) => !entry.parent_id)) return null;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!row || busy) return;
+    const values = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const result = await supabase.rpc("correct_directorate_movement", {
+        p_id: row.id, p_expected: row.revision_at ?? row.recorded_at, p_delete: remove,
+        ...(!remove ? {
+          p_date: String(values.get("date")), p_reference: String(values.get("reference")),
+          p_party: String(values.get("party") ?? row.party),
+          ...(material?.register === "licenses" ? { p_serial_from: Number(values.get("from")),
+            p_serial_to: Number(values.get("to")), p_signed_by: String(values.get("signature")) } :
+            { p_quantity: Number(values.get("quantity")) }),
+        } : {}),
+      });
+      if (result.error) {
+        setError(result.error.code === "23514" ? "العملية تؤثر على رصيد حركة لاحقة أو على تسلسل مستخدم." :
+          result.error.code === "40001" ? "تغيّر القيد. حدّث السجل قبل إعادة المحاولة." : "تعذر حفظ التغيير. راجع البيانات وصلاحية الحساب.");
+        return;
+      }
+      setId("");
+      setRemove(false);
+      onSaved();
+    } catch {
+      setError("تعذر التأكد من العملية. حدّث السجل قبل إعادة المحاولة.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details className="space-y-3 rounded-lg border p-3">
+    <summary className="cursor-pointer font-semibold">تعديل أو حذف حركة</summary>
+    <Field label="اختر الحركة"><select className={selectStyle} value={id} disabled={busy} onChange={(event) => {
+      setId(event.target.value); setRemove(false); setError("");
+    }}>
+      <option value="">اختر حركة من السجل</option>
+      {rows.filter((entry) => !entry.parent_id).map((entry) => <option key={entry.id} value={entry.id}>
+        {entry.posted_on} · {movementNames[entry.direction]} · {entry.reference} · {entry.quantity} · {entry.party}
+      </option>)}
+    </select></Field>
+    {row && <form key={row.id} className="space-y-3" onSubmit={save}>
+      {!remove && <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
+        <Field label="التاريخ"><Input name="date" type="date" defaultValue={row.posted_on} required /></Field>
+        <Field label="رقم المستند"><Input name="reference" defaultValue={row.reference} maxLength={150} required /></Field>
+        <Field label="الجهة"><Input name="party" defaultValue={row.party} maxLength={250} readOnly={!!row.school_code || row.party === "عهدة المديرية"} required /></Field>
+        {material?.register === "licenses" ? <>
+          <Field label="التسلسل من"><Input name="from" type="number" min={0} defaultValue={row.serial_from ?? ""} required /></Field>
+          <Field label="التسلسل إلى"><Input name="to" type="number" min={0} defaultValue={row.serial_to ?? ""} required /></Field>
+          <Field label="اسم الموقّع"><Input name="signature" defaultValue={row.signed_by ?? ""} maxLength={150} /></Field>
+        </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={1000000000} defaultValue={row.quantity} required /></Field>}
+      </fieldset>}
+      {remove && <p>سيُحذف القيد من السجل ويُعاد احتساب الرصيد. إذا كان القيد تحويلًا، يُحذف القيد المقابل أيضًا.</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الحركة" : "حفظ التعديل"}</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setRemove(!remove)}>{remove ? "رجوع" : "حذف الحركة"}</Button>
+      </div>
+    </form>}
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }
 
 function MovementForm({ material, options, busy, postMovement }: {
