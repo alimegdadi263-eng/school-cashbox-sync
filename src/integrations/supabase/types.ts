@@ -14,43 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      directorate_school_directory: { Row: { directorate_code: string; list_order: number; name: string; national_number: string | null }; Insert: never; Update: never; Relationships: [] }
-      directorate_staff: { Row: { user_id: string; directorate_code: string; duty: "head" | "custody" | "supplies" | "records" }; Insert: never; Update: never; Relationships: [] }
-      directorate_materials: { Row: { id: string; directorate_code: string; desk: "custody" | "supplies"; register: "furniture" | "seals" | "consumables" | "nutrition" | "licenses"; page_no: number; name: string; unit: string }; Insert: never; Update: never; Relationships: [] }
-      directorate_movements: { Row: { id: string; material_id: string; direction: "receive" | "issue" | "dispose"; posted_on: string; reference: string; party: string; quantity: number; serial_from: number | null; serial_to: number | null; signed_by: string | null; recorded_at: string; revision_at: string | null; school_code: string | null; parent_id: string | null; created_by: string | null }; Insert: never; Update: never; Relationships: [] }
-      school_section_access: {
-        Row: { user_id: string; sections: string[] }
-        Insert: { user_id: string; sections?: string[] }
-        Update: { sections?: string[] }
-        Relationships: []
-      }
-      inventory_members: {
-        Row: { user_id: string; school_code: string | null; directorate_code: string | null }
-        Insert: never
-        Update: never
-        Relationships: []
-      }
-      inventory_schools: {
-        Row: { code: string; name: string; directorate_code: string }
-        Insert: never
-        Update: never
-        Relationships: []
-      }
-      inventory_reports: {
-        Row: {
-          id: string
-          school_code: string
-          sender_id: string
-          kind: "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register"
-          parent_id: string | null
-          note: string
-          items: Json
-          created_at: string
-        }
-        Insert: never
-        Update: never
-        Relationships: []
-      }
       active_sessions: {
         Row: {
           created_at: string
@@ -60,6 +23,7 @@ export type Database = {
           last_seen_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_id: string
@@ -78,6 +42,278 @@ export type Database = {
         }
         Relationships: []
       }
+      directorate_materials: {
+        Row: {
+          desk: string
+          directorate_code: string
+          id: string
+          name: string
+          page_no: number
+          register: string
+          unit: string
+        }
+        ComputedFields: never
+        Insert: {
+          desk: string
+          directorate_code: string
+          id?: string
+          name: string
+          page_no: number
+          register: string
+          unit: string
+        }
+        Update: {
+          desk?: string
+          directorate_code?: string
+          id?: string
+          name?: string
+          page_no?: number
+          register?: string
+          unit?: string
+        }
+        Relationships: []
+      }
+      directorate_movement_audit: {
+        Row: {
+          changed_at: string
+          changed_by: string
+          id: number
+          old_counterpart: Json | null
+          old_movement: NonNullable<Json>
+          operation: string
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          changed_by: string
+          id?: never
+          old_counterpart?: Json | null
+          old_movement: NonNullable<Json>
+          operation: string
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string
+          id?: never
+          old_counterpart?: Json | null
+          old_movement?: NonNullable<Json>
+          operation?: string
+        }
+        Relationships: []
+      }
+      directorate_movements: {
+        Row: {
+          created_by: string | null
+          direction: string
+          id: string
+          material_id: string
+          parent_id: string | null
+          party: string
+          posted_on: string
+          quantity: number
+          recorded_at: string
+          reference: string
+          revision_at: string | null
+          school_code: string | null
+          serial_from: number | null
+          serial_to: number | null
+          signed_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_by?: string | null
+          direction: string
+          id: string
+          material_id: string
+          parent_id?: string | null
+          party: string
+          posted_on: string
+          quantity: number
+          recorded_at?: string
+          reference: string
+          revision_at?: string | null
+          school_code?: string | null
+          serial_from?: number | null
+          serial_to?: number | null
+          signed_by?: string | null
+        }
+        Update: {
+          created_by?: string | null
+          direction?: string
+          id?: string
+          material_id?: string
+          parent_id?: string | null
+          party?: string
+          posted_on?: string
+          quantity?: number
+          recorded_at?: string
+          reference?: string
+          revision_at?: string | null
+          school_code?: string | null
+          serial_from?: number | null
+          serial_to?: number | null
+          signed_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "directorate_movements_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: false
+            referencedRelation: "directorate_materials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "directorate_movements_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: true
+            referencedRelation: "directorate_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "directorate_movements_school_code_fkey"
+            columns: ["school_code"]
+            isOneToOne: false
+            referencedRelation: "inventory_schools"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      directorate_school_directory: {
+        Row: {
+          directorate_code: string
+          list_order: number
+          name: string
+          national_number: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          directorate_code: string
+          list_order: number
+          name: string
+          national_number?: string | null
+        }
+        Update: {
+          directorate_code?: string
+          list_order?: number
+          name?: string
+          national_number?: string | null
+        }
+        Relationships: []
+      }
+      directorate_staff: {
+        Row: {
+          directorate_code: string
+          duty: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          directorate_code: string
+          duty: string
+          user_id: string
+        }
+        Update: {
+          directorate_code?: string
+          duty?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      inventory_members: {
+        Row: {
+          directorate_code: string | null
+          school_code: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          directorate_code?: string | null
+          school_code?: string | null
+          user_id: string
+        }
+        Update: {
+          directorate_code?: string | null
+          school_code?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_members_school_code_fkey"
+            columns: ["school_code"]
+            isOneToOne: false
+            referencedRelation: "inventory_schools"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      inventory_reports: {
+        Row: {
+          created_at: string
+          id: string
+          items: NonNullable<Json>
+          kind: string
+          note: string
+          parent_id: string | null
+          school_code: string
+          sender_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id: string
+          items?: NonNullable<Json>
+          kind: string
+          note?: string
+          parent_id?: string | null
+          school_code: string
+          sender_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          kind?: string
+          note?: string
+          parent_id?: string | null
+          school_code?: string
+          sender_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_reports_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_reports"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_reports_school_code_fkey"
+            columns: ["school_code"]
+            isOneToOne: false
+            referencedRelation: "inventory_schools"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      inventory_schools: {
+        Row: {
+          code: string
+          directorate_code: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          directorate_code: string
+          name: string
+        }
+        Update: {
+          code?: string
+          directorate_code?: string
+          name?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -87,6 +323,7 @@ export type Database = {
           subscription_expires_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
@@ -113,6 +350,7 @@ export type Database = {
           password_plain: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -129,6 +367,46 @@ export type Database = {
         }
         Relationships: []
       }
+      school_national_logins: {
+        Row: {
+          national_number: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          national_number: string
+          user_id: string
+        }
+        Update: {
+          national_number?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "school_national_logins_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "inventory_members"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      school_section_access: {
+        Row: {
+          sections: string[]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          sections?: string[]
+          user_id: string
+        }
+        Update: {
+          sections?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_backups: {
         Row: {
           created_at: string
@@ -137,6 +415,7 @@ export type Database = {
           user_id: string
           value: Json | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           data_key: string
@@ -159,6 +438,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -176,44 +456,72 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      list_directorate_staff: { Args: { p_code: string }; Returns: { user_id: string; duty: Tables<"directorate_staff">["duty"] }[] }
-      manage_directorate_staff: { Args: { p_code: string; p_duty: string; p_user?: string }; Returns: undefined }
+      add_directorate_material:
+        | {
+            Args: {
+              p_name: string
+              p_page: number
+              p_register: string
+              p_unit: string
+            }
+            Returns: string
+          }
+        | {
+            Args: {
+              p_desk: string
+              p_name: string
+              p_page: number
+              p_register: string
+              p_unit: string
+            }
+            Returns: string
+          }
       change_directorate_material_page: {
-        Args: { p_id: string; p_expected_page: number; p_expected_name: string; p_expected_unit: string;
-          p_delete: boolean; p_page?: number; p_name?: string; p_unit?: string }
+        Args: {
+          p_delete: boolean
+          p_expected_name: string
+          p_expected_page: number
+          p_expected_unit: string
+          p_id: string
+          p_name?: string
+          p_page?: number
+          p_unit?: string
+        }
         Returns: undefined
+      }
+      compare_school_supplies: {
+        Args: { p_school: string }
+        Returns: {
+          issued: number
+          item_names_found: number
+          name: string
+          reported: number
+          unit: string
+        }[]
       }
       correct_directorate_movement: {
-        Args: { p_id: string; p_expected: string; p_delete: boolean; p_date?: string; p_reference?: string;
-          p_party?: string; p_quantity?: number; p_serial_from?: number; p_serial_to?: number; p_signed_by?: string }
-        Returns: undefined
-      }
-      add_directorate_material: { Args: { p_register: string; p_page: number; p_name: string; p_unit: string; p_desk?: string }; Returns: string }
-      post_directorate_movement: {
-        Args: { p_id: string; p_material: string; p_direction: string; p_date: string; p_reference: string; p_party: string;
-          p_quantity: number; p_serial_from?: number; p_serial_to?: number; p_signed_by?: string; p_school?: string; p_custody_material?: string }
-        Returns: undefined
-      }
-      find_custody_materials: { Args: Record<PropertyKey, never>; Returns: { id: string; name: string; unit: string; page_no: number }[] }
-      list_school_deliveries: { Args: { p_school: string; p_before?: string }; Returns: { id: string; name: string; unit: string; register: string;
-        posted_on: string; reference: string; quantity: number; direction: "receive" | "issue"; recorded_at: string }[] }
-      compare_school_supplies: { Args: { p_school: string }; Returns: { name: string; unit: string; issued: number; item_names_found: number; reported: number | null }[] }
-      link_school_national_login: { Args: { p_number: string; p_user: string }; Returns: undefined }
-      list_inventory_admin: { Args: Record<PropertyKey, never>; Returns: Json }
-      save_inventory_admin: {
-        Args: { action: string; code: string; account_id?: string; school_name?: string; directorate?: string }
-        Returns: undefined
-      }
-      send_inventory_report: {
         Args: {
-          report_id: string
-          target_school: string
-          report_kind: string
-          report_note: string
-          report_items: Json
-          reply_to?: string
+          p_date?: string
+          p_delete: boolean
+          p_expected: string
+          p_id: string
+          p_party?: string
+          p_quantity?: number
+          p_reference?: string
+          p_serial_from?: number
+          p_serial_to?: number
+          p_signed_by?: string
         }
-        Returns: string
+        Returns: undefined
+      }
+      find_custody_materials: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          name: string
+          page_no: number
+          unit: string
+        }[]
       }
       has_role: {
         Args: {
@@ -221,6 +529,74 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      link_school_national_login: {
+        Args: { p_number: string; p_user: string }
+        Returns: undefined
+      }
+      list_directorate_staff: {
+        Args: { p_code: string }
+        Returns: {
+          duty: string
+          user_id: string
+        }[]
+      }
+      list_inventory_admin: { Args: Record<PropertyKey, never>; Returns: Json }
+      list_school_deliveries: {
+        Args: { p_before?: string; p_school: string }
+        Returns: {
+          direction: string
+          id: string
+          name: string
+          posted_on: string
+          quantity: number
+          recorded_at: string
+          reference: string
+          register: string
+          unit: string
+        }[]
+      }
+      manage_directorate_staff: {
+        Args: { p_code: string; p_duty: string; p_user?: string }
+        Returns: undefined
+      }
+      post_directorate_movement: {
+        Args: {
+          p_custody_material?: string
+          p_date: string
+          p_direction: string
+          p_id: string
+          p_material: string
+          p_party: string
+          p_quantity: number
+          p_reference: string
+          p_school?: string
+          p_serial_from?: number
+          p_serial_to?: number
+          p_signed_by?: string
+        }
+        Returns: undefined
+      }
+      save_inventory_admin: {
+        Args: {
+          account_id?: string
+          action: string
+          code: string
+          directorate?: string
+          school_name?: string
+        }
+        Returns: undefined
+      }
+      send_inventory_report: {
+        Args: {
+          reply_to?: string
+          report_id: string
+          report_items: Json
+          report_kind: string
+          report_note: string
+          target_school: string
+        }
+        Returns: string
       }
     }
     Enums: {
