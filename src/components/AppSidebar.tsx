@@ -23,6 +23,7 @@ import {
   BarChart3,
   CloudUpload,
 } from "lucide-react";
+import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
 import { useAuth } from "@/hooks/useAuth";
 import { canOpenSchoolPath } from "@/lib/schoolSections";
 import { useFinance } from "@/context/FinanceContext";
@@ -52,7 +53,7 @@ export default function AppSidebar({ onNavigate }: { onNavigate?: () => void }) 
   const location = useLocation();
   const { isAdmin, schoolSections, signOut, backupStatus, lastBackupAt, backupNow } = useAuth();
   const { state: financeState } = useFinance();
-  const schoolName = financeState.schoolName;
+  const schoolName = useSchoolIdentity()?.name || financeState.schoolName;
   const { state: networkState } = useNetwork();
 
   const clientRole = networkState.clientRole;

@@ -1,10 +1,14 @@
 import { ReactNode, useState } from "react";
 import { Menu, School, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useLocation } from "react-router-dom";
+import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
 import AppSidebar from "./AppSidebar";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const school = useSchoolIdentity();
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -21,6 +25,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <Button variant="outline" size="icon" onClick={() => setMenuOpen(true)} aria-label="فتح القائمة"><Menu className="h-5 w-5" /></Button>
         </header>
         <div className="mx-auto max-w-[1440px] animate-fade-in p-4 md:p-7 lg:p-8">
+          {school && pathname !== "/" && <section aria-label="هوية المدرسة"
+            className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-accent/30 bg-primary px-4 py-3 text-primary-foreground">
+            <span className="flex items-center gap-2 font-bold"><School className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />{school.name}</span>
+            {school.principal && <span className="text-sm">مدير المدرسة · {school.principal}</span>}
+          </section>}
           {children}
         </div>
       </main>

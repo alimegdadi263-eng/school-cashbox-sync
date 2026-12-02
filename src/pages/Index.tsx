@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/useAuth";
+import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
 import AppLayout from "@/components/AppLayout";
 import { useFinance } from "@/context/FinanceContext";
 import { ACCOUNT_COLUMNS, TRANSACTION_TYPE_LABELS } from "@/types/finance";
@@ -11,21 +9,7 @@ import { ArrowDownCircle, ArrowLeft, ArrowUpCircle, Archive, CalendarDays, Clipb
 export default function Dashboard() {
   const { state, getColumnBalance, getTotalBalance } = useFinance();
   const total = getTotalBalance();
-  const { user, schoolName, isAdmin } = useAuth();
-  const [identity, setIdentity] = useState<{ userId: string; name: string; principal: string | null }>();
-  const userId = user?.id;
-  const school = !isAdmin && identity?.userId === userId ? identity : undefined;
-
-  useEffect(() => {
-    if (!userId || isAdmin) return;
-    let active = true;
-    void (async () => {
-      const { data, error } = await supabase.rpc("get_my_school_identity");
-      if (!active || error || !data?.[0]) return;
-      setIdentity({ userId, name: data[0].school_name, principal: data[0].principal_name });
-    })().catch(() => {});
-    return () => { active = false; };
-  }, [userId, isAdmin]);
+  const school = useSchoolIdentity();
 
   const recentTransactions = [...state.transactions]
     .filter((t) => t.status === "active")
@@ -54,7 +38,7 @@ export default function Dashboard() {
         <div className="rounded-lg border border-accent/20 bg-primary px-6 py-5 text-primary-foreground shadow-card sm:flex sm:items-center sm:justify-between">
           <div>
           <p className="mb-1 text-xs font-bold text-accent">لوحة الإدارة</p>
-          <h1 className="text-2xl font-bold md:text-3xl">{(isAdmin ? state.schoolName : school?.name || schoolName || state.schoolName) || "الإدارة المدرسية"}</h1>
+          <h1 className="text-2xl font-bold md:text-3xl">{(school?.name || state.schoolName) || "الإدارة المدرسية"}</h1>
           {school?.principal && <p className="mt-2 font-semibold">مدير المدرسة · {school.principal}</p>}
           <p className="mt-1 text-sm text-primary-foreground/70">
             {state.currentMonth} - {state.currentYear}
