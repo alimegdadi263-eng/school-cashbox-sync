@@ -33,6 +33,7 @@ function isFinanceBackup(key: string) {
 }
 
 function ownsBackupKey(key: string, uid: string) {
+  if (key.startsWith("school_library_register_")) return key === "school_library_register_" + uid;
   const financeOwner = /^school-finance-(?:data|last-period)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:-|$)/i.exec(key)?.[1];
   return (!financeOwner || financeOwner.toLowerCase() === uid.toLowerCase()) && canBackUpTimetableKey(key, uid);
 }

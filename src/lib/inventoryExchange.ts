@@ -11,7 +11,7 @@ export type InventoryLine = {
   disposal: number;
 };
 
-export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register";
+export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register" | "library_register";
 export type InventoryReport = {
   id: string;
   kind: ReportKind;

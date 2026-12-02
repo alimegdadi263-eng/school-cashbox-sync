@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
+import LibraryRegister from "@/components/LibraryRegister";
+import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
 import InventoryExchange from "@/components/InventoryExchange";
 import type { InventoryLine, SavedSchoolRegister } from "@/lib/inventoryExchange";
 import TeacherAbsenceTracker from "@/components/TeacherAbsenceTracker";
@@ -2287,7 +2289,8 @@ export default function SecretaryPage() {
   const { user, schoolName: authSchoolName } = useAuth();
   const { state } = useFinance();
   const userId = user?.id || "anonymous";
-  const school = authSchoolName || state.schoolName || "المدرسة";
+  const identity = useSchoolIdentity();
+  const school = identity?.name || authSchoolName || state.schoolName || "المدرسة";
   const directorateName = state.directorateName || "";
   const directorName = state.directorName || "";
   const member1 = state.member1Name || "";
@@ -2309,6 +2312,7 @@ export default function SecretaryPage() {
             <TabsTrigger value="disposal">🗑️ الإتلاف</TabsTrigger>
             <TabsTrigger value="absence">📋 الغياب</TabsTrigger>
             <TabsTrigger value="forms">📄 النماذج</TabsTrigger>
+            {user && <TabsTrigger value="library">سجل المكتبة</TabsTrigger>}
             <TabsTrigger value="inventory-exchange">تقارير المديرية</TabsTrigger>
           </TabsList>
 
@@ -2336,6 +2340,10 @@ export default function SecretaryPage() {
               ))}
             </Tabs>
           </TabsContent>
+
+          {user && <TabsContent value="library" className="mt-4">
+            <LibraryRegister userId={user.id} schoolName={school} />
+          </TabsContent>}
 
           <TabsContent value="inventory-exchange" forceMount className="mt-4 data-[state=inactive]:hidden">
             {user && <InventoryExchange

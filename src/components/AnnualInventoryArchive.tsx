@@ -71,7 +71,8 @@ export default function AnnualInventoryArchive({ school, userId, directorate = f
         const entries = reports.filter((entry) => entry.school_code === code);
         write(folder + "school.json", schools.find((entry) => entry.code === code) ?? { code });
         write(folder + "inventory-reports.json", entries.filter((entry) => ["inventory", "school_register"].includes(entry.kind)));
-        write(folder + "correspondence.json", entries.filter((entry) => !["inventory", "school_register"].includes(entry.kind)));
+        write(folder + "library-registers.json", entries.filter((entry) => entry.kind === "library_register"));
+        write(folder + "correspondence.json", entries.filter((entry) => !["inventory", "school_register", "library_register"].includes(entry.kind)));
       }
       if (school && userId) {
         const savedPrefix = "school_inventory_records_" + userId + "_";

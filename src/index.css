@@ -150,6 +150,7 @@
   #directorate-print table { min-width: 0; margin-top: 12px; }
   #directorate-print tr { break-inside: avoid; }
   #directorate-print .directorate-inventory-page { margin-top: 14px; }
+  #directorate-print .library-print-page + .library-print-page { break-before: page; }
   #directorate-print .directorate-inventory-page + .directorate-inventory-page { break-before: page; }
   #directorate-print .directorate-inventory-page h3 { text-align: center; font-size: 13pt; font-weight: 700; }
   #directorate-print .directorate-inventory-page-number { text-align: center; font-size: 10pt; }

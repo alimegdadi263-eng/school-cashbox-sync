@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
+import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
 import type { Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import {
 } from "@/lib/inventoryExchange";
 
 const kinds: Record<ReportKind, string> = {
+  library_register: "سجل المكتبة",
   school_register: "سجل جرد محفوظ من المدرسة",
   inventory: "تقرير جرد", feedback: "ملاحظات المديرية", request: "طلب تحديث جرد", reply: "رد المدرسة",
   school_message: "رسالة من المدرسة", directorate_message: "رسالة من المديرية",
@@ -228,7 +230,7 @@ function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; sch
 
 function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters }: Props & { school: string; schoolName: string }) {
   const canSend = staffDuty !== "records";
-  const [view, setView] = useState<"inventory" | "messages" | "history">("inventory");
+  const [view, setView] = useState<"inventory" | "messages" | "history" | "library">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [itemSearch, setItemSearch] = useState("");
   const [reports, setReports] = useState<InventoryReport[]>([]);
@@ -380,7 +382,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     (!categoryFilter || item.category === categoryFilter) && item.name.toLowerCase().includes(itemQuery),
   );
   const visibleReports = reports.slice(0, limit).filter((report) =>
-    !directorate || (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind)),
+    report.kind !== "library_register" && (!directorate || (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind))),
   );
   const views = [
     { id: "inventory", label: staffDuty ? "سجلات المواد المدرسية" : "الجرد الحالي", icon: Archive },
@@ -419,6 +421,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
         </dl>
       </div>
       <nav aria-label="خيارات المدرسة" className="flex flex-wrap gap-2 rounded-xl border border-[#d8e4db] bg-white p-2">
+        {staffDuty && <Button type="button" size="sm" variant={view === "library" ? "default" : "ghost"}
+          aria-pressed={view === "library"} onClick={() => setView("library")}>سجل المكتبة</Button>}
         {views.map(({ id, label, icon: Icon }) => <Button type="button" key={id}
           variant={view === id ? "default" : "ghost"} size="sm" aria-pressed={view === id}
           className="gap-2" onClick={() => setView(id)}><Icon size={16}/>{label}</Button>)}
@@ -459,6 +463,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           : <InventoryTable items={directorate ? visibleItems : items} />}
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
+    {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
     {canSend && <form id="inventory-report-form" hidden={directorate && view !== "messages"} onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
@@ -512,7 +517,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </div>
       {notice && <p role="status">{notice}</p>}
     </form>}
-    <section hidden={directorate && view === "inventory"} className="space-y-3">
+    <section hidden={directorate && (view === "inventory" || view === "library")} className="space-y-3">
       <h3 className="font-semibold">{directorate && view === "history" ? "تقارير الجرد السابقة" : "سجل الإرسال والردود"}</h3>
       {!loading && !readError && !visibleReports.length && <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">لا توجد نتائج في هذا القسم ضمن السجل المعروض.</p>}
       {visibleReports.map((report) => {

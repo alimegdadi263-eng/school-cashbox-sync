@@ -480,6 +480,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      send_school_library: { Args: { p_id: string; p_entries: Json }; Returns: undefined }
+      get_school_library: { Args: { p_school: string }; Returns: { items: Json; created_at: string }[] }
       add_directorate_material:
         | {
             Args: {
