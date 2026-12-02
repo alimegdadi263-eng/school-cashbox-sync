@@ -178,6 +178,11 @@ export type Database = {
     Functions: {
       list_directorate_staff: { Args: { p_code: string }; Returns: { user_id: string; duty: Tables<"directorate_staff">["duty"] }[] }
       manage_directorate_staff: { Args: { p_code: string; p_duty: string; p_user?: string }; Returns: undefined }
+      change_directorate_material_page: {
+        Args: { p_id: string; p_expected_page: number; p_expected_name: string; p_expected_unit: string;
+          p_delete: boolean; p_page?: number; p_name?: string; p_unit?: string }
+        Returns: undefined
+      }
       correct_directorate_movement: {
         Args: { p_id: string; p_expected: string; p_delete: boolean; p_date?: string; p_reference?: string;
           p_party?: string; p_quantity?: number; p_serial_from?: number; p_serial_to?: number; p_signed_by?: string }

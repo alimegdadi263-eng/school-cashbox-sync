@@ -20,11 +20,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1 text-sm"><span>{label}</span>{children}</label>;
 }
 
-function RegisterTable({ material, movements }: { material: Material; movements: Movement[] }) {
+function RegisterTable({ material, movements, actions }: {
+  material: Material; movements: Movement[]; actions?: (entry: Movement) => ReactNode;
+}) {
   if (material.register === "licenses") {
     return <table className="stock-register-table w-full text-sm">
       <thead>
-        <tr><th colSpan={7} scope="colgroup">الاستلام</th><th colSpan={7} scope="colgroup">الإخراج</th></tr>
+        <tr><th colSpan={7} scope="colgroup">الاستلام</th><th colSpan={7} scope="colgroup">الإخراج</th>{actions && <th rowSpan={2}>الإجراءات</th>}</tr>
         <tr>{["الجهة المسلّمة", "الجهة المستلمة"].map((party) =>
           ["التاريخ", party, "بناءً على", "التسلسل من", "التسلسل إلى", "العدد", "التوقيع"]
             .map((label) => <th key={party + label} scope="col">{label}</th>))}</tr>
@@ -32,7 +34,7 @@ function RegisterTable({ material, movements }: { material: Material; movements:
       <tbody>{movements.map((entry) => {
         const values = [entry.posted_on, entry.party, entry.reference, entry.serial_from, entry.serial_to, entry.quantity, entry.signed_by];
         const cells = entry.direction === "receive" ? [...values, ...Array(7).fill(null)] : [...Array(7).fill(null), ...values];
-        return <tr key={entry.id}>{cells.map((value, index) => <td key={index}>{value ?? ""}</td>)}</tr>;
+        return <tr key={entry.id}>{cells.map((value, index) => <td key={index}>{value ?? ""}</td>)}{actions && <td>{actions(entry)}</td>}</tr>;
       })}</tbody>
     </table>;
   }
@@ -41,7 +43,7 @@ function RegisterTable({ material, movements }: { material: Material; movements:
   return <table className="stock-register-table w-full text-sm">
     <thead>
       <tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم مستند الإدخال أو الإخراج</th>
-        <th rowSpan={2}>الجهة المسلّمة أو المستلمة</th><th colSpan={3} scope="colgroup">الكميات</th></tr>
+        <th rowSpan={2}>الجهة المسلّمة أو المستلمة</th><th colSpan={3} scope="colgroup">الكميات</th>{actions && <th rowSpan={2}>الإجراءات</th>}</tr>
       <tr><th scope="col">المستلمة</th><th scope="col">المصروفة</th><th scope="col">الرصيد</th></tr>
     </thead>
     <tbody>{movements.map((entry) => {
@@ -49,7 +51,7 @@ function RegisterTable({ material, movements }: { material: Material; movements:
       balance += Math.round(entry.quantity * 1000) * (received ? 1 : -1);
       return <tr key={entry.id}><td>{entry.posted_on}</td><td>{entry.reference}</td>
         <td>{entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
-        <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td></tr>;
+        <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td>{actions && <td>{actions(entry)}</td>}</tr>;
     })}</tbody>
   </table>;
 }
@@ -80,6 +82,8 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [print, setPrint] = useState(false);
+  const [correction, setCorrection] = useState<{ id: string; remove: boolean }>();
+  const [pageAction, setPageAction] = useState<"edit" | "delete">();
   const canWrite = duty === desk || duty === "head";
   const material = materials.find((entry) => entry.id === materialId && entry.desk === desk && entry.register === register);
   const selectedId = material?.id;
@@ -123,6 +127,8 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
   useEffect(() => {
     let active = true;
     setMovements(null);
+    setCorrection(undefined);
+    setPageAction(undefined);
     if (disposals || selectedId) void loadMovements(selectedId ?? "", disposals)
       .then((rows) => { if (active) setMovements(rows); })
       .catch(() => { if (active) setLoadError("تعذر تحميل حركات السجل."); });
@@ -186,7 +192,7 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
           "تعذر تأكيد الحركة. يمكنك إعادة المحاولة بنفس البيانات.");
         return false;
       }
-      setNotice("تم تسجيل الحركة وتحديث الرصيد.");
+      setNotice(entry.p_direction === "dispose" ? "تم خصم الكمية وحفظ الحركة في كشف الإتلاف." : "تم تسجيل الحركة وتحديث الرصيد.");
       refresh();
       return true;
     } catch {
@@ -200,21 +206,28 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
 
   const balance = movements?.reduce((total, row) => total + Math.round(row.quantity * 1000) * (row.direction === "receive" ? 1 : -1), 0);
   const title = disposals ? "كشف إتلاف مواد العهدة" : register === "furniture" && desk === "custody" ? "سجل أثاث المديرية" : registerNames[register];
-  const table = disposals ? <table className="stock-register-table w-full text-sm">
-    <thead><tr>{["التاريخ", "المادة", "رقم الصفحة", "الوحدة", "الكمية المتلفة", "رقم المحضر", "جهة الإتلاف"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+  const actions = canWrite ? (entry: Movement) => entry.parent_id
+    ? <span className="text-xs text-muted-foreground">يُعدّل من سجل اللوازم</span>
+    : <div className="flex justify-center gap-1 whitespace-nowrap">
+        <Button size="sm" variant="outline" onClick={() => setCorrection({ id: entry.id, remove: false })}>تعديل</Button>
+        <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setCorrection({ id: entry.id, remove: true })}>حذف</Button>
+      </div> : undefined;
+  const correctedRow = movements?.find((row) => row.id === correction?.id);
+  const makeTable = (rowActions?: typeof actions) => disposals ? <table className="stock-register-table w-full text-sm">
+    <thead><tr>{["التاريخ", "المادة", "رقم الصفحة", "الوحدة", "الكمية المتلفة", "رقم المحضر", "جهة الإتلاف"].map((label) => <th key={label}>{label}</th>)}{rowActions && <th>الإجراءات</th>}</tr></thead>
     <tbody>{movements?.map((row) => {
       const item = materials.find((entry) => entry.id === row.material_id);
       return <tr key={row.id}><td>{row.posted_on}</td><td>{item?.name ?? "—"}</td><td>{item?.page_no ?? "—"}</td>
-        <td>{item?.unit ?? "—"}</td><td>{row.quantity}</td><td>{row.reference}</td><td>{row.party}</td></tr>;
+        <td>{item?.unit ?? "—"}</td><td>{row.quantity}</td><td>{row.reference}</td><td>{row.party}</td>{rowActions && <td>{rowActions(row)}</td>}</tr>;
     })}</tbody>
-  </table> : material && <RegisterTable material={material} movements={movements ?? []} />;
+  </table> : material && <RegisterTable material={material} movements={movements ?? []} actions={rowActions} />;
 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
       <Button variant={disposals ? "outline" : "default"} aria-pressed={!disposals} disabled={busy}
         onClick={() => { setDisposals(false); setNotice(""); }}><Archive size={16} className="me-2" /> السجلات</Button>
       {desk === "custody" && <Button variant={disposals ? "default" : "outline"} aria-pressed={disposals} disabled={busy}
-        onClick={() => { setDisposals(true); setNotice(""); }}><Trash2 size={16} className="me-2" /> سلة الإتلاف</Button>}
+        onClick={() => { setDisposals(true); setNotice(""); }}><Trash2 size={16} className="me-2" /> كشف الإتلاف</Button>}
       <Button className="ms-auto" variant="outline" disabled={busy} onClick={refresh}>تحديث</Button>
     </div>
     {!disposals && <div className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
@@ -250,30 +263,82 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
         <Button variant="outline" disabled={!movements || !!loadError} onClick={() => setPrint(true)}><Printer size={16} className="me-2"/> طباعة</Button>
       </div>
       {material && movements && <p className="font-semibold">الرصيد الحالي {(balance ?? 0) / 1000} {material.unit}</p>}
-      {material && canWrite && !disposals && <MovementForm key={material.id} {...{ material, options, busy, postMovement }} />}
-      {canWrite && movements && <MovementCorrection key={selectedId ?? "disposals"} rows={movements} materials={materials} onSaved={refresh} />}
+      {material && canWrite && !disposals && <>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setPageAction("edit")}>تعديل صفحة المادة</Button>
+          <Button variant="outline" disabled={!movements || movements.length > 0}
+            onClick={() => setPageAction("delete")}>حذف الصفحة</Button>
+          {movements && movements.length > 0 && <span className="self-center text-xs text-muted-foreground">حذف الصفحة متاح للصفحات الخالية.</span>}
+        </div>
+        {pageAction && <MaterialPageForm key={material.id + pageAction} material={material} remove={pageAction === "delete"}
+          onCancel={() => setPageAction(undefined)} onSaved={() => { setNotice(pageAction === "delete" ? "تم حذف الصفحة." : "تم تعديل بيانات الصفحة."); refresh(); }} />}
+        <MovementForm key={material.id} {...{ material, options, busy, postMovement }} />
+        {desk === "custody" && register !== "licenses" && movements && <MovementForm key={material.id + "/disposal"}
+          {...{ material, options, busy, postMovement }} disposalOnly balance={(balance ?? 0) / 1000} />}
+      </>}
+      {correctedRow && correction && <MovementCorrection key={correction.id + String(correction.remove)} row={correctedRow}
+        material={materials.find((item) => item.id === correctedRow.material_id)} remove={correction.remove}
+        onCancel={() => setCorrection(undefined)} onSaved={() => { setNotice(correction.remove ? "تم حذف الحركة وتحديث الرصيد." : "تم تعديل الحركة وتحديث الرصيد."); refresh(); }} />}
       {!movements ? <p role="status">{loadError ? "البيانات غير متاحة." : "جارٍ تحميل الحركات…"}</p> :
-        <><div className="overflow-x-auto">{table}</div>{!movements.length && <p className="text-sm text-muted-foreground">لا توجد حركات مسجّلة.</p>}</>}
+        <><div className="overflow-x-auto">{makeTable(actions)}</div>{!movements.length && <p className="text-sm text-muted-foreground">لا توجد حركات مسجّلة.</p>}</>}
     </article>}
     {!material && !disposals && !loadError && <p>اختر صفحة من السجل، أو أضف صفحة جديدة إذا كانت لديك صلاحية التسجيل.</p>}
     {print && createPortal(<article id="directorate-print" className={material?.register === "licenses" && !disposals ? "stock-landscape" : ""} dir="rtl">
       <header><img src={ministryLogo} alt="شعار الوزارة" /><div><p>{ministryName}</p><h1>{directorateName}</h1><p>قسم اللوازم · {staffDuties[desk].title}</p></div></header>
       <h2>{title}</h2>
       {material && !disposals && <p>رقم الصفحة {material.page_no} · المادة {material.name} · الوحدة {material.unit}</p>}
-      {table}
+      {makeTable()}
       {!movements?.length && <p>لا توجد حركات مسجّلة.</p>}
     </article>, document.body)}
   </section>;
 }
 
-function MovementCorrection({ rows, materials, onSaved }: { rows: Movement[]; materials: Material[]; onSaved: () => void }) {
-  const [id, setId] = useState("");
-  const [remove, setRemove] = useState(false);
+function MaterialPageForm({ material, remove, onCancel, onSaved }: {
+  material: Material; remove: boolean; onCancel: () => void; onSaved: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const row = rows.find((entry) => entry.id === id && !entry.parent_id);
-  const material = materials.find((entry) => entry.id === row?.material_id);
-  if (!rows.some((entry) => !entry.parent_id)) return null;
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const { error: failure } = await supabase.rpc("change_directorate_material_page", {
+        p_id: material.id, p_expected_page: material.page_no, p_expected_name: material.name,
+        p_expected_unit: material.unit, p_delete: remove,
+        ...(!remove ? { p_page: Number(fields.get("page")), p_name: String(fields.get("name")), p_unit: String(fields.get("unit")) } : {}),
+      });
+      if (failure) {
+        setError(failure.code === "23505" ? "رقم الصفحة مستخدم في السجل." :
+          failure.code === "23514" ? remove ? "الصفحة تحتوي على حركات." : "اسم المادة ووحدتها مرتبطان بتحويل مسجّل." :
+          failure.code === "40001" ? "الصفحة تغيّرت. حدّث السجل وأعد المحاولة." : "تعذر حفظ الصفحة. تحقق من الحقول والصلاحيات.");
+      } else onSaved();
+    } catch {
+      setError("تعذر الاتصال. حدّث السجل للتأكد من حفظ التغيير.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <form className="space-y-3 rounded-lg border bg-[#f6f9f6] p-3" onSubmit={save}>
+    {remove ? <p>تأكيد حذف صفحة {material.page_no} الخاصة بمادة «{material.name}»؟</p> :
+      <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
+        <Field label="رقم الصفحة"><Input name="page" type="number" min={1} max={2147483647} defaultValue={material.page_no} required /></Field>
+        <Field label="اسم المادة"><Input name="name" maxLength={250} defaultValue={material.name} required /></Field>
+        <Field label="الوحدة"><Input name="unit" maxLength={60} defaultValue={material.unit} required /></Field>
+      </fieldset>}
+    <div className="flex gap-2"><Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الصفحة" : "حفظ بيانات الصفحة"}</Button>
+      <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>إلغاء</Button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+function MovementCorrection({ row, material, remove, onCancel, onSaved }: {
+  row: Movement; material: Material | undefined; remove: boolean; onCancel: () => void; onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -297,8 +362,6 @@ function MovementCorrection({ rows, materials, onSaved }: { rows: Movement[]; ma
           result.error.code === "40001" ? "تغيّر القيد. حدّث السجل قبل إعادة المحاولة." : "تعذر حفظ التغيير. راجع البيانات وصلاحية الحساب.");
         return;
       }
-      setId("");
-      setRemove(false);
       onSaved();
     } catch {
       setError("تعذر التأكد من العملية. حدّث السجل قبل إعادة المحاولة.");
@@ -307,17 +370,9 @@ function MovementCorrection({ rows, materials, onSaved }: { rows: Movement[]; ma
     }
   }
 
-  return <details className="space-y-3 rounded-lg border p-3">
-    <summary className="cursor-pointer font-semibold">تعديل أو حذف حركة</summary>
-    <Field label="اختر الحركة"><select className={selectStyle} value={id} disabled={busy} onChange={(event) => {
-      setId(event.target.value); setRemove(false); setError("");
-    }}>
-      <option value="">اختر حركة من السجل</option>
-      {rows.filter((entry) => !entry.parent_id).map((entry) => <option key={entry.id} value={entry.id}>
-        {entry.posted_on} · {movementNames[entry.direction]} · {entry.reference} · {entry.quantity} · {entry.party}
-      </option>)}
-    </select></Field>
-    {row && <form key={row.id} className="space-y-3" onSubmit={save}>
+  return <section aria-label={remove ? "حذف حركة" : "تعديل حركة"} className="space-y-3 rounded-lg border bg-[#f6f9f6] p-3">
+    <h3 className="font-semibold">{remove ? "حذف حركة" : "تعديل حركة"} · {row.posted_on} · {row.reference}</h3>
+    <form className="space-y-3" onSubmit={save}>
       {!remove && <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={row.posted_on} required /></Field>
         <Field label="رقم المستند"><Input name="reference" defaultValue={row.reference} maxLength={150} required /></Field>
@@ -331,17 +386,18 @@ function MovementCorrection({ rows, materials, onSaved }: { rows: Movement[]; ma
       {remove && <p>سيُحذف القيد من السجل ويُعاد احتساب الرصيد. إذا كان القيد تحويلًا، يُحذف القيد المقابل أيضًا.</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الحركة" : "حفظ التعديل"}</Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setRemove(!remove)}>{remove ? "رجوع" : "حذف الحركة"}</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>إلغاء</Button>
       </div>
-    </form>}
+    </form>
     {error && <p role="alert">{error}</p>}
-  </details>;
+  </section>;
 }
 
-function MovementForm({ material, options, busy, postMovement }: {
+function MovementForm({ material, options, busy, postMovement, disposalOnly = false, balance }: {
   material: Material; options: Options; busy: boolean; postMovement: (entry: MovementDraft) => Promise<boolean>;
+  disposalOnly?: boolean; balance?: number;
 }) {
-  const [direction, setDirection] = useState<Movement["direction"]>("receive");
+  const [direction, setDirection] = useState<Movement["direction"]>(disposalOnly ? "dispose" : "receive");
   const [route, setRoute] = useState("other");
   const [pending, setPending] = useState<MovementDraft>();
   const lastAttempt = useRef<MovementDraft>();
@@ -378,13 +434,12 @@ function MovementForm({ material, options, busy, postMovement }: {
   }
 
   return <details className="rounded-lg border bg-[#f6f9f6] p-3">
-    <summary className="cursor-pointer font-semibold">تسجيل حركة</summary>
+    <summary className="cursor-pointer font-semibold">{disposalOnly ? "إتلاف كمية من هذه المادة" : "تسجيل استلام أو إخراج"}</summary>
     <form onSubmit={submit} className="mt-3 space-y-3">
       <fieldset disabled={busy || !!pending} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
+        {!disposalOnly && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
           <option value="receive">{movementNames.receive}</option><option value="issue">{movementNames.issue}</option>
-          {material.desk === "custody" && !licenses && <option value="dispose">{movementNames.dispose}</option>}
-        </select></Field>
+        </select></Field>}
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={ammanDate()} required /></Field>
         <Field label={licenses ? "بناءً على" : direction === "dispose" ? "رقم محضر الإتلاف" : "رقم مستند الإدخال أو الإخراج"}><Input name="reference" maxLength={150} required /></Field>
         {supplies && <Field label={direction === "receive" ? "نوع الجهة المسلّمة" : "نوع الجهة المستلمة"}>
@@ -406,10 +461,10 @@ function MovementForm({ material, options, busy, postMovement }: {
           <Field label="رقم التسلسل من"><Input name="from" type="number" min={0} max={999999999999} required /></Field>
           <Field label="رقم التسلسل إلى"><Input name="to" type="number" min={0} max={999999999999} required /></Field>
           <Field label="اسم الموقّع لإدراجه في السجل"><Input name="signature" maxLength={150} /></Field>
-        </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={1000000000} required /></Field>}
+        </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={disposalOnly ? balance : 1000000000} required /></Field>}
       </fieldset>
-      {direction === "dispose" && <p className="text-sm">سيُخصم العدد من الرصيد ويظهر القيد في كشف الإتلاف.</p>}
-      <div className="flex gap-2"><Button disabled={busy}>{pending ? "إعادة محاولة التسجيل" : "تسجيل الحركة"}</Button>
+      {direction === "dispose" && <p className="text-sm">المتاح للإتلاف {balance} {material.unit}. بعد الحفظ تظهر الحركة في كشف الإتلاف.</p>}
+      <div className="flex gap-2"><Button disabled={busy || (disposalOnly && !balance)}>{pending ? "إعادة محاولة التسجيل" : disposalOnly ? "حفظ الإتلاف" : "تسجيل الحركة"}</Button>
         {pending && <Button variant="outline" type="button" disabled={busy} onClick={() => setPending(undefined)}>مراجعة البيانات</Button>}</div>
     </form>
   </details>;
