@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
+import SchoolRegisterMatching, { SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
+import type { RegisterPage } from "@/lib/schoolRegisterPages";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
 import type { Duty } from "@/lib/directorateSupplies";
@@ -37,13 +39,15 @@ type Props = {
   directorate?: boolean;
   staffDuty?: Duty;
   collectInventory?: () => Promise<InventoryLine[]>;
+  collectRegisterPages?: () => Promise<RegisterPage[]>;
   collectSavedRegisters?: () => Promise<SavedSchoolRegister[]>;
 };
 
-export default function InventoryExchange({ userId, directorate = false, staffDuty, collectInventory, collectSavedRegisters }: Props) {
+export default function InventoryExchange({ userId, directorate = false, staffDuty, collectInventory, collectSavedRegisters, collectRegisterPages }: Props) {
   const [schools, setSchools] = useState<InventorySchool[]>([]);
   const [school, setSchool] = useState("");
   const [schoolSearch, setSchoolSearch] = useState("");
+  const [pendingSchools, setPendingSchools] = useState<Record<string, number>>({});
   const [access, setAccess] = useState<"loading" | "ready" | "denied" | "error">("loading");
   const [reload, setReload] = useState(0);
   const [accessMessage, setAccessMessage] = useState("");
@@ -88,6 +92,19 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
     return () => { active = false; };
   }, [userId, directorate, staffDuty, reload]);
 
+  useEffect(() => {
+    if (!staffDuty) return;
+    let active = true;
+    const refresh = () => {
+      void Promise.resolve(supabase.rpc("list_pending_school_registers")).then(({ data, error }) => {
+        if (active && !error && data) setPendingSchools(Object.fromEntries(data.map((row) => [row.school_code, row.pending])));
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [staffDuty, userId]);
+
   if (access === "loading") return <p role="status">جارٍ التحقق من صلاحية الجرد…</p>;
   if (access === "denied") return <p>هذا الحساب غير مفعّل لتبادل تقارير الجرد.</p>;
   if (access === "error") return <div className="space-y-3"><p role="alert">{accessMessage}</p><Button onClick={() => setReload(reload + 1)}>إعادة المحاولة</Button></div>;
@@ -95,7 +112,7 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
 
   const schoolName = schools.find((entry) => entry.code === school)?.name ?? school;
   const schoolReports = <SchoolReports key={userId + "/" + school}
-    userId={userId} school={school} schoolName={schoolName} directorate={directorate} staffDuty={staffDuty} collectInventory={collectInventory} collectSavedRegisters={collectSavedRegisters} />;
+    userId={userId} school={school} schoolName={schoolName} directorate={directorate} staffDuty={staffDuty} collectInventory={collectInventory} collectSavedRegisters={collectSavedRegisters} collectRegisterPages={collectRegisterPages} />;
 
   if (!directorate) return <section dir="rtl">{schoolReports}</section>;
 
@@ -122,7 +139,9 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
             ? "border-[#91b2a0] bg-[#edf5ef] font-bold text-[#173e31]"
             : "border-transparent hover:bg-[#f5f8f5]"}`}
           aria-pressed={entry.code === school} onClick={() => setSchool(entry.code)}>
-          <span className="block break-words">{entry.name}</span>
+          <span className="block break-words">{entry.name}
+            {pendingSchools[entry.code] > 0 && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{pendingSchools[entry.code]} وارد</span>}
+          </span>
           <bdi className="mt-0.5 block text-xs font-normal text-muted-foreground">{entry.code}</bdi>
         </button>)}
         {!visibleSchools.length && <p className="p-3 text-sm text-muted-foreground">لم تُطابق أي مدرسة البحث.</p>}
@@ -229,9 +248,9 @@ function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; sch
   });
 }
 
-function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters }: Props & { school: string; schoolName: string }) {
+function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters, collectRegisterPages }: Props & { school: string; schoolName: string }) {
   const canSend = staffDuty !== "records";
-  const [view, setView] = useState<"inventory" | "messages" | "history" | "library">("inventory");
+  const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [itemSearch, setItemSearch] = useState("");
   const [reports, setReports] = useState<InventoryReport[]>([]);
@@ -435,6 +454,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
         </dl>
       </div>
       <nav aria-label="خيارات المدرسة" className="flex flex-wrap gap-2 rounded-xl border border-[#d8e4db] bg-white p-2">
+        {staffDuty && <Button type="button" size="sm" variant={view === "matching" ? "default" : "outline"}
+          aria-pressed={view === "matching"} onClick={() => setView("matching")}>سجلات المطابقة والوارد</Button>}
         {staffDuty && <Button type="button" size="sm" variant={view === "library" ? "default" : "ghost"}
           aria-pressed={view === "library"} onClick={() => setView("library")}>سجل المكتبة</Button>}
         {views.map(({ id, label, icon: Icon }) => <Button type="button" key={id}
@@ -483,6 +504,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
+    {staffDuty && view === "matching" && <SchoolRegisterMatching school={school} name={schoolName} />}
+    {!directorate && collectRegisterPages && <SchoolRegisterSender userId={userId} collect={collectRegisterPages} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
     {canSend && <form id="inventory-report-form" hidden={directorate && view !== "messages"} onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
@@ -536,7 +559,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       </div>
       {notice && <p role="status">{notice}</p>}
     </form>}
-    <section hidden={directorate && (view === "inventory" || view === "library")} className="space-y-3">
+    <section hidden={directorate && (view === "inventory" || view === "library" || view === "matching")} className="space-y-3">
       <h3 className="font-semibold">{directorate && view === "history" ? "تقارير الجرد السابقة" : "سجل الإرسال والردود"}</h3>
       {!loading && !readError && !visibleReports.length && <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">لا توجد نتائج في هذا القسم ضمن السجل المعروض.</p>}
       {visibleReports.map((report) => {

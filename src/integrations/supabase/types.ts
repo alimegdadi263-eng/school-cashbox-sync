@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      school_register_submissions: {
+        Row: { id: string; school_code: string; sender_id: string; snapshot: boolean; entries: Json; created_at: string; approved_at: string | null; approved_by: string | null }
+        Insert: never; Update: never; Relationships: []
+      }
+      directorate_school_register: {
+        Row: { school_code: string; category: string; page: number; material: Json; source_id: string; source_created_at: string }
+        Insert: never; Update: never; Relationships: []
+      }
+      directorate_employee_receipts: {
+        Row: { id: string; directorate_code: string; created_by: string; created_at: string; details: Json; entries: Json }
+        Insert: never; Update: never; Relationships: []
+      }
       active_sessions: {
         Row: {
           created_at: string
@@ -456,6 +468,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      list_pending_school_registers: { Args: Record<PropertyKey, never>; Returns: { school_code: string; pending: number }[] }
+      submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
+      approve_school_register_pages: { Args: { p_id: string }; Returns: undefined }
+      save_directorate_employee_receipt: { Args: { p_id: string; p_details: Json; p_entries: Json }; Returns: undefined }
       remove_school_report: { Args: { p_report: string; p_school: string }; Returns: undefined }
       send_school_library: { Args: { p_id: string; p_entries: Json }; Returns: undefined }
       get_school_library: { Args: { p_school: string }; Returns: { items: Json; created_at: string; id: string }[] }

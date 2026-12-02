@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
+import { enqueueRegisterPages, flushRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
+import { libraryStorageKey, type LibraryEntry } from "@/lib/libraryRegister";
+import { lanLoad } from "@/hooks/useLanStorage";
 import LibraryRegister from "@/components/LibraryRegister";
 import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
 import InventoryExchange from "@/components/InventoryExchange";
@@ -239,7 +242,7 @@ function loadInventory(userId: string, category: string): InventoryItem[] {
   }
 }
 
-async function collectInventoryReport(userId: string): Promise<InventoryLine[]> {
+async function collectInventoryReport(userId: string): Promise<(InventoryLine & Pick<RegisterPage, "page" | "unit">)[]> {
   try {
     const lan = getElectronLanHelper();
     const connection = await lan?.isConnected();
@@ -256,6 +259,8 @@ async function collectInventoryReport(userId: string): Promise<InventoryLine[]> 
       const records = Array.isArray(shared?.data) ? shared.data : local;
       return records.filter((item) => String(item.itemName ?? "").trim()).map((item) => ({
         category: id,
+        page: Number(item.pageNumber ?? item.serialNumber),
+        unit: String(item.unit ?? ""),
         name: String(item.itemName).trim(),
         balance: Number(item.actualBalance ?? item.quantity ?? 0),
         existing: Number(item.existing ?? item.quantity ?? 0),
@@ -508,6 +513,16 @@ function InventoryTab({
   const selectedStock = items.find((item) => item.id === stockPage);
   const nextPage = Math.max(0, ...items.map((item) => item.pageNumber ?? item.serialNumber)) + 1;
 
+  function shareRegisterPage(entry: RegisterPage) {
+    if (userId === "anonymous") return;
+    try {
+      enqueueRegisterPages(userId, [entry], false);
+      void flushRegisterPages(userId).catch(() => {});
+    } catch {
+      toast({ title: "حُفظت الصفحة محليًا. أرسل السجل الكامل من تقارير المديرية.", variant: "destructive" });
+    }
+  }
+
   function addStockPage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -526,6 +541,7 @@ function InventoryTab({
     }]);
     setStockPage(id);
     form.reset();
+    shareRegisterPage({ category: category.id, page: pageNumber, name: itemName, unit, balance: 0, existing: 0 });
   }
 
   function addStockMovement(event: React.FormEvent<HTMLFormElement>) {
@@ -554,6 +570,9 @@ function InventoryTab({
       disposalQuantity: getInitialDisposalQuantity(existing, shortage, item.disposalQuantity),
       movements: [...(item.movements ?? []), movement],
     }));
+    const name = selectedStock.itemName.trim();
+    if (name) shareRegisterPage({ category: category.id, page: selectedStock.pageNumber ?? selectedStock.serialNumber,
+      name, unit: selectedStock.unit ?? "", balance: actualBalance, existing });
     form.reset();
   }
 
@@ -2350,6 +2369,16 @@ export default function SecretaryPage() {
               key={user.id}
               userId={user.id}
               collectInventory={() => collectInventoryReport(user.id)}
+              collectRegisterPages={async () => {
+                const [materials, library] = await Promise.all([
+                  collectInventoryReport(user.id), lanLoad<LibraryEntry[]>(libraryStorageKey(user.id), []),
+                ]);
+                return [
+                  ...materials.map(({ category, page, name, unit, balance, existing }) => ({ category, page, name, unit, balance, existing })),
+                  ...library.map((entry) => ({ category: "library", page: entry.serial, name: entry.title, unit: "نسخة",
+                    balance: 1, existing: entry.outgoingNumber || entry.outgoingDate ? 0 : 1 })),
+                ];
+              }}
               collectSavedRegisters={() => collectSavedSchoolRegisters(user.id)}
             />}
           </TabsContent>

@@ -5,6 +5,7 @@ import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
+import EmployeeCustodyReceipts from "@/components/EmployeeCustodyReceipts";
 import DirectorateStock from "@/components/DirectorateStock";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import "./index.css";
 
 function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
+  const [receiptView, setReceiptView] = useState(false);
   const [view, setView] = useState<"custody" | "supplies" | "schools">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -47,7 +49,11 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
       </nav>}
     </section>
     {duty === "head" && <AnnualInventoryArchive directorate />}
-    {activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> :
+    {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
+      <Button variant={!receiptView ? "default" : "outline"} aria-pressed={!receiptView} onClick={() => setReceiptView(false)}>سجلات العهدة</Button>
+      <Button variant={receiptView ? "default" : "outline"} aria-pressed={receiptView} onClick={() => setReceiptView(true)}>كشوف عهدة الموظفين</Button>
+    </nav>}
+    {activeView === "custody" && receiptView ? <EmployeeCustodyReceipts /> : activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> :
       <DirectorateStock key={activeView} duty={duty} desk={activeView}/>}
   </div>;
 }

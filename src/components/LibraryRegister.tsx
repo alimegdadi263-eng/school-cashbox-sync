@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Printer } from "lucide-react";
+import { enqueueRegisterPages, flushRegisterPages } from "@/lib/schoolRegisterPages";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,8 +107,10 @@ function SchoolLibrary({ userId, schoolName }: { userId: string; schoolName: str
       setDeleting("");
       setEditing(null);
       setNotice("تم حفظ سجل المكتبة.");
+      return true;
     } catch {
       setNotice("تعذر حفظ سجل المكتبة على الجهاز.");
+      return false;
     }
   }
 
@@ -123,7 +126,15 @@ function SchoolLibrary({ userId, schoolName }: { userId: string; schoolName: str
     const fields = Object.fromEntries([...values.keys()].map((field) => [field, String(values.get(field) ?? "").trim()]));
     if (!fields.title || !Number.isSafeInteger(serial) || serial < 1) return;
     const row = { ...fields, serial, id: prior?.id ?? crypto.randomUUID() } as LibraryEntry;
-    void save(prior ? entries.map((entry) => entry.id === row.id ? row : entry) : [...entries, row]);
+    void save(prior ? entries.map((entry) => entry.id === row.id ? row : entry) : [...entries, row]).then((saved) => {
+      if (!prior && saved) {
+        try {
+          enqueueRegisterPages(userId, [{ category: "library", page: row.serial, name: row.title, unit: "نسخة",
+            balance: 1, existing: row.outgoingNumber || row.outgoingDate ? 0 : 1 }], false);
+          void flushRegisterPages(userId).catch(() => {});
+        } catch {}
+      }
+    });
   }
 
   async function send() {
