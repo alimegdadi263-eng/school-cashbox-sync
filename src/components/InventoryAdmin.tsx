@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import SchoolBatchProvisioning from "@/components/SchoolBatchProvisioning";
 import DirectorateStaffAdmin from "@/components/DirectorateStaffAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -150,6 +151,7 @@ export default function InventoryAdmin() {
           onClick={() => void linkNationalNumber()}>ربط الحساب بالرقم الوطني</Button>
       </form>
     </div>
+    <SchoolBatchProvisioning directory={directory} />
     <DirectorateStaffAdmin code={directorate} accounts={registry.accounts.filter((account) =>
       !account.school && !registry.members.some((member) => member.user_id === account.id))} />
     <h3 className="font-semibold">المدارس الظاهرة للمديرية</h3>
