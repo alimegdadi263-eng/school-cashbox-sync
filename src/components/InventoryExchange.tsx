@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
+import SchoolSupplies from "@/components/SchoolSupplies";
+import type { Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
 import { ministryLogo, ministryName, directorateName } from "@/lib/directorateBrand";
 import { supabase } from "@/integrations/supabase/client";
 import {
   loadInventoryAccess, type InventoryLine, type InventoryReport, type InventorySchool,
-  type InventorySubmission, type ReportKind,
+  type InventorySubmission, type ReportKind, type SavedSchoolRegister,
 } from "@/lib/inventoryExchange";
 
 const kinds: Record<ReportKind, string> = {
+  school_register: "سجل جرد محفوظ من المدرسة",
   inventory: "تقرير جرد", feedback: "ملاحظات المديرية", request: "طلب تحديث جرد", reply: "رد المدرسة",
   school_message: "رسالة من المدرسة", directorate_message: "رسالة من المديرية",
 };
@@ -24,12 +28,15 @@ const fieldStyle = "w-full rounded-md border border-input bg-background px-3 py-
 type Props = {
   userId: string;
   directorate?: boolean;
+  staffDuty?: Duty;
   collectInventory?: () => Promise<InventoryLine[]>;
+  collectSavedRegisters?: () => Promise<SavedSchoolRegister[]>;
 };
 
-export default function InventoryExchange({ userId, directorate = false, collectInventory }: Props) {
+export default function InventoryExchange({ userId, directorate = false, staffDuty, collectInventory, collectSavedRegisters }: Props) {
   const [schools, setSchools] = useState<InventorySchool[]>([]);
   const [school, setSchool] = useState("");
+  const [schoolSearch, setSchoolSearch] = useState("");
   const [access, setAccess] = useState<"loading" | "ready" | "denied" | "error">("loading");
   const [reload, setReload] = useState(0);
   const [accessMessage, setAccessMessage] = useState("");
@@ -50,12 +57,12 @@ export default function InventoryExchange({ userId, directorate = false, collect
     } else setAccess("loading");
     void loadInventoryAccess(userId).then(({ member, schools: available }) => {
       if (!active) return;
-      if (!member || (directorate ? !member.directorate_code : !member.school_code)) {
+      if (directorate ? !staffDuty && !member?.directorate_code : !member?.school_code) {
         if (!directorate) localStorage.removeItem(accessKey);
         setAccess("denied");
         return;
       }
-      if (!directorate && member.school_code) localStorage.setItem(accessKey, member.school_code);
+      if (!directorate && member?.school_code) localStorage.setItem(accessKey, member.school_code);
       setSchools(available);
       setSchool(available[0]?.code ?? "");
       setAccess("ready");
@@ -72,26 +79,51 @@ export default function InventoryExchange({ userId, directorate = false, collect
       setAccess((current) => current === "ready" ? current : "error");
     });
     return () => { active = false; };
-  }, [userId, directorate, reload]);
+  }, [userId, directorate, staffDuty, reload]);
 
   if (access === "loading") return <p role="status">جارٍ التحقق من صلاحية الجرد…</p>;
   if (access === "denied") return <p>هذا الحساب غير مفعّل لتبادل تقارير الجرد.</p>;
   if (access === "error") return <div className="space-y-3"><p role="alert">{accessMessage}</p><Button onClick={() => setReload(reload + 1)}>إعادة المحاولة</Button></div>;
   if (!school) return <p>لا توجد مدارس مرتبطة بهذا الحساب.</p>;
 
-  return (
-    <section className="space-y-5" dir="rtl">
-      {directorate && <label className="block max-w-lg space-y-2">
-        <span>المدرسة</span>
-        <select className={fieldStyle} value={school} onChange={(event) => setSchool(event.target.value)}>
-          {schools.map((entry) => <option key={entry.code} value={entry.code}>{entry.name} ({entry.code})</option>)}
-        </select>
-      </label>}
-      <SchoolReports key={userId + "/" + school} userId={userId} school={school} schoolName={schools.find((entry) => entry.code === school)?.name ?? school} directorate={directorate} collectInventory={collectInventory} />
-    </section>
-  );
-}
+  const schoolName = schools.find((entry) => entry.code === school)?.name ?? school;
+  const schoolReports = <SchoolReports key={userId + "/" + school}
+    userId={userId} school={school} schoolName={schoolName} directorate={directorate} staffDuty={staffDuty} collectInventory={collectInventory} collectSavedRegisters={collectSavedRegisters} />;
 
+  if (!directorate) return <section dir="rtl">{schoolReports}</section>;
+
+  const query = schoolSearch.trim().toLowerCase();
+  const visibleSchools = schools.filter((entry) => (entry.name + " " + entry.code).toLowerCase().includes(query));
+
+  return <div className="grid items-start gap-6 lg:grid-cols-[minmax(250px,300px)_minmax(0,1fr)]">
+    <aside aria-label="دليل المدارس" className="overflow-hidden rounded-2xl border border-[#d8e4db] bg-white lg:sticky lg:top-5">
+      <div className="space-y-4 border-b border-[#e2e9e3] p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-bold text-[#173e31]"><SchoolIcon size={19} /> دليل المدارس</h2>
+          <span className="rounded-full bg-[#edf4ef] px-2.5 py-1 text-xs font-semibold text-[#214f3d]">{schools.length} مدارس</span>
+        </div>
+        <label className="relative block">
+          <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+          <input className="h-10 w-full rounded-lg border bg-[#f7faf7] pr-9 pl-2 text-sm"
+            aria-label="ابحث عن مدرسة" placeholder="اسم المدرسة أو رمزها"
+            value={schoolSearch} onChange={(event) => setSchoolSearch(event.target.value)} />
+        </label>
+      </div>
+      <div className="max-h-48 space-y-1 overflow-y-auto p-2 lg:max-h-[65vh]">
+        {visibleSchools.map((entry) => <button key={entry.code} type="button"
+          className={`w-full rounded-xl border px-3 py-3 text-right text-sm transition ${entry.code === school
+            ? "border-[#91b2a0] bg-[#edf5ef] font-bold text-[#173e31]"
+            : "border-transparent hover:bg-[#f5f8f5]"}`}
+          aria-pressed={entry.code === school} onClick={() => setSchool(entry.code)}>
+          <span className="block break-words">{entry.name}</span>
+          <bdi className="mt-0.5 block text-xs font-normal text-muted-foreground">{entry.code}</bdi>
+        </button>)}
+        {!visibleSchools.length && <p className="p-3 text-sm text-muted-foreground">لم تُطابق أي مدرسة البحث.</p>}
+      </div>
+    </aside>
+    <section className="min-w-0" aria-label="المدرسة المحددة">{schoolReports}</section>
+  </div>;
+}
 function InventoryTable({ items }: { items: InventoryLine[] }) {
   if (!items.length) return <p className="text-muted-foreground">التقرير لا يحتوي على أصناف.</p>;
   return <div className="overflow-x-auto">
@@ -109,7 +141,61 @@ function InventoryTable({ items }: { items: InventoryLine[] }) {
   </div>;
 }
 
-function SchoolReports({ userId, school, schoolName, directorate, collectInventory }: Props & { school: string; schoolName: string }) {
+const inventoryRowsPerPage = 9;
+
+function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; schoolName: string }) {
+  if (!items.length) return <p>التقرير لا يحتوي على أصناف.</p>;
+
+  const grouped = new Map<string, InventoryLine[]>();
+  for (const item of items) {
+    const rows = grouped.get(item.category) ?? [];
+    rows.push(item);
+    grouped.set(item.category, rows);
+  }
+
+  return [...grouped.entries()].flatMap(([category, rows]) => {
+    const heading = categories[category] ?? category;
+    const totalPages = Math.ceil(rows.length / inventoryRowsPerPage);
+    return Array.from({ length: totalPages }, (_, page) => {
+      const first = page * inventoryRowsPerPage;
+      return <section className="directorate-inventory-page" key={category + "/" + page}>
+        <h3>نموذج جرد مستودعات المدارس ({heading})</h3>
+        <p className="directorate-inventory-page-number">المدرسة {schoolName}</p>
+        {totalPages > 1 && <p className="directorate-inventory-page-number">صفحة {page + 1} من {totalPages}</p>}
+        <table aria-label={`جدول جرد ${heading}`}>
+          <colgroup>
+            <col className="directorate-inventory-number" />
+            <col className="directorate-inventory-item" />
+            <col span={4} />
+            <col className="directorate-inventory-note" />
+          </colgroup>
+          <thead><tr>
+            {["رقم السجل", "اللوازم", "الرصيد الفعلي", "الموجود", "النقص", "الزيادة", "ملاحظات"].map((label) =>
+              <th key={label} scope="col">{label}</th>,
+            )}
+          </tr></thead>
+          <tbody>
+            {Array.from({ length: inventoryRowsPerPage }, (_, row) => {
+              const index = first + row;
+              const item = rows[index];
+              const cells = item ? [
+                index + 1, item.name, item.balance, item.existing, item.shortage || "", item.surplus || "",
+                item.disposal ? `كمية الإتلاف: ${item.disposal}` : "",
+              ] : ["", "", "", "", "", "", ""];
+              return <tr key={index}>{cells.map((value, column) => <td key={column}>{value}</td>)}</tr>;
+            })}
+          </tbody>
+        </table>
+      </section>;
+    });
+  });
+}
+
+function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters }: Props & { school: string; schoolName: string }) {
+  const canSend = staffDuty !== "records";
+  const [view, setView] = useState<"inventory" | "messages" | "history">("inventory");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [itemSearch, setItemSearch] = useState("");
   const [reports, setReports] = useState<InventoryReport[]>([]);
   const [latest, setLatest] = useState<InventoryReport | null>(null);
   const [limit, setLimit] = useState(20);
@@ -120,6 +206,9 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
   const [printReport, setPrintReport] = useState<InventoryReport | null>(null);
   const [target, setTarget] = useState<InventoryReport | null>(null);
   const [kind, setKind] = useState<ReportKind>(directorate ? "request" : "inventory");
+  const [savedRegisters, setSavedRegisters] = useState<SavedSchoolRegister[]>([]);
+  const [savedKey, setSavedKey] = useState("");
+  const [archiveLoading, setArchiveLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -159,7 +248,7 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
   }, [school, limit, revision]);
 
   async function send(create?: () => Promise<InventorySubmission>) {
-    if (sending.current) return;
+    if (!canSend || sending.current) return;
     sending.current = true;
     setBusy(true);
     setNotice("");
@@ -208,42 +297,126 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
   retry.current = send;
   useEffect(() => {
     const resend = () => { void retry.current(); };
+    if (!canSend) return;
     if (localStorage.getItem(outboxKey) && navigator.onLine) resend();
     window.addEventListener("online", resend);
     return () => window.removeEventListener("online", resend);
-  }, [outboxKey]);
+  }, [outboxKey, canSend]);
+
+  async function showSchoolRegisters() {
+    if (!collectSavedRegisters) return;
+    setArchiveLoading(true);
+    setNotice("");
+    try {
+      const rows = await collectSavedRegisters();
+      setTarget(null);
+      setSavedRegisters(rows);
+      setSavedKey(rows[0]?.key ?? "");
+      setKind("school_register");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "تعذر تحميل السجلات المحفوظة.");
+    } finally {
+      setArchiveLoading(false);
+    }
+  }
+
+  const selectedRegister = savedRegisters.find((record) => record.key === savedKey);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (kind !== "inventory" && !note.trim()) return;
+    if (kind === "school_register" ? !selectedRegister : kind !== "inventory" && !note.trim()) return;
     void send(async () => ({
       report_id: crypto.randomUUID(),
       target_school: school,
       report_kind: kind,
-      report_note: note.trim(),
-      report_items: kind === "inventory" && collectInventory ? await collectInventory() : [],
+      report_note: kind === "school_register" ? selectedRegister!.label : note.trim(),
+      report_items: kind === "school_register" ? selectedRegister!.items :
+        kind === "inventory" && collectInventory ? await collectInventory() : [],
       ...(target ? { reply_to: target.id } : {}),
     }));
   }
 
+  const items = (latest?.items ?? []) as InventoryLine[];
+  const availableCategories = [...new Set(items.map((item) => item.category))];
+  const itemQuery = itemSearch.trim().toLowerCase();
+  const visibleItems = items.filter((item) =>
+    (!categoryFilter || item.category === categoryFilter) && item.name.toLowerCase().includes(itemQuery),
+  );
+  const visibleReports = reports.slice(0, limit).filter((report) =>
+    !directorate || (view === "history" ? ["inventory", "school_register"].includes(report.kind) : !["inventory", "school_register"].includes(report.kind)),
+  );
+  const views = [
+    { id: "inventory", label: "الجرد الحالي", icon: Archive },
+    { id: "messages", label: "المراسلات", icon: Inbox },
+    { id: "history", label: "سجل التقارير", icon: Files },
+  ] as const;
+
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    {directorate ? <>
+      <div className="overflow-hidden rounded-2xl border border-[#cfdfd2] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#e9f2eb] px-5 py-5 sm:px-6">
+          <div>
+            <h2 className="break-words text-xl font-extrabold text-[#143e30] sm:text-2xl">{schoolName}</h2>
+            <bdi className="mt-1 block text-xs font-medium text-[#466451]">{school}</bdi>
+          </div>
+          <Button type="button" variant="outline" className="gap-2 bg-white" disabled={loading}
+            onClick={() => setRevision((value) => value + 1)}><RefreshCw size={15} /> تحديث التقارير</Button>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:px-6">
+          <div className="border-s-2 border-[#d4b568] ps-3">
+            <dt className="text-xs text-muted-foreground">الأصناف المسجّلة</dt>
+            <dd className="mt-1 text-lg font-bold">{latest ? items.length : "—"}</dd>
+          </div>
+          <div className="border-s-2 border-[#d4b568] ps-3">
+            <dt className="text-xs text-muted-foreground">التصنيفات</dt>
+            <dd className="mt-1 text-lg font-bold">{latest ? availableCategories.length : "—"}</dd>
+          </div>
+          <div className="border-s-2 border-[#d4b568] ps-3">
+            <dt className="text-xs text-muted-foreground">أصناف فيها نقص</dt>
+            <dd className="mt-1 text-lg font-bold">{latest ? items.filter((item) => item.shortage > 0).length : "—"}</dd>
+          </div>
+          <div className="border-s-2 border-[#d4b568] ps-3">
+            <dt className="flex items-center gap-1 text-xs text-muted-foreground"><CalendarDays size={13}/> آخر جرد مستلم</dt>
+            <dd className="mt-2 text-xs font-semibold">{latest ? dateFormat.format(new Date(latest.created_at)) : "لم يُرسل بعد"}</dd>
+          </div>
+        </dl>
+      </div>
+      <nav aria-label="خيارات المدرسة" className="flex flex-wrap gap-2 rounded-xl border border-[#d8e4db] bg-white p-2">
+        {views.map(({ id, label, icon: Icon }) => <Button type="button" key={id}
+          variant={view === id ? "default" : "ghost"} size="sm" aria-pressed={view === id}
+          className="gap-2" onClick={() => setView(id)}><Icon size={16}/>{label}</Button>)}
+      </nav>
+    </> : <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">الجرد والمراسلات</h2>
-      <Button type="button" variant="outline" onClick={() => setRevision(revision + 1)}>تحديث التقارير</Button>
-    </div>
+      <Button type="button" variant="outline" onClick={() => setRevision((value) => value + 1)}>تحديث التقارير</Button>
+    </div>}
     {loading && <p role="status">جارٍ تحميل التقارير…</p>}
     {readError && <p role="alert">تعذر تحميل التقارير. تحقق من اتصال الإنترنت وحاول مرة ثانية.</p>}
-    <section className="space-y-3 rounded-lg border p-4">
+    <section hidden={directorate && view !== "inventory"} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
       <h3 className="font-semibold">آخر جرد أرسلته المدرسة</h3>
       {latest ? <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{dateFormat.format(new Date(latest.created_at))}</p>
-          {directorate && <Button type="button" variant="outline" onClick={() => setPrintReport({ ...latest })}>طباعة تقرير مروّس</Button>}
+          {directorate && <Button type="button" variant="outline" className="gap-2" onClick={() => setPrintReport({ ...latest })}><Printer size={16}/>طباعة تقرير مروّس</Button>}
         </div>
-        <InventoryTable items={latest.items as InventoryLine[]} />
+        {directorate && items.length > 0 && <div className="grid gap-3 rounded-lg bg-[#f3f7f3] p-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm"><span>البحث في الأصناف</span>
+            <input className={fieldStyle} value={itemSearch} onChange={(event) => setItemSearch(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-sm"><span>تصنيف الأصناف</span>
+            <select className={fieldStyle} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="">كل التصنيفات</option>
+              {availableCategories.map((id) => <option key={id} value={id}>{categories[id] ?? id}</option>)}
+            </select>
+          </label>
+        </div>}
+        {directorate && items.length > 0 && !visibleItems.length
+          ? <p className="text-sm text-muted-foreground">لا توجد أصناف تطابق البحث أو التصنيف.</p>
+          : <InventoryTable items={directorate ? visibleItems : items} />}
       </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
     </section>
-    <form id="inventory-report-form" onSubmit={submit} className="space-y-3 rounded-lg border p-4">
+    {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
+    {canSend && <form id="inventory-report-form" hidden={directorate && view !== "messages"} onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{kinds[kind]}</h3>
         <div className="flex flex-wrap gap-2">
@@ -251,6 +424,8 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
             setTarget(null);
             setKind(directorate ? "request" : "inventory");
           }}>{directorate ? "طلب تحديث جرد" : "تقرير جرد جديد"}</Button>
+          {!directorate && collectSavedRegisters && <Button type="button" variant="outline" size="sm" disabled={busy || pending || archiveLoading}
+            onClick={() => void showSchoolRegisters()}>{archiveLoading ? "جارٍ تحميل السجلات…" : "إرسال سجل جرد محفوظ"}</Button>}
           <Button type="button" variant="outline" size="sm" disabled={busy || pending} onClick={() => {
             setTarget(null);
             setKind(directorate ? "directorate_message" : "school_message");
@@ -267,11 +442,17 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
           {kind === "reply" ? "إرسال جرد محدّث" : "إرسال رد نصي"}
         </Button>}
       </div>}
-      <label className="block space-y-2">
+      {kind === "school_register" ? <label className="block space-y-2">
+        <span>السجل المحفوظ</span>
+        <select className={fieldStyle} disabled={busy || pending} value={savedKey} onChange={(event) => setSavedKey(event.target.value)}>
+          {!savedRegisters.length && <option value="">لا توجد سجلات محفوظة على هذا الجهاز</option>}
+          {savedRegisters.map((record) => <option key={record.key} value={record.key}>{record.label}</option>)}
+        </select>
+      </label> : <label className="block space-y-2">
         <span>{kind === "inventory" ? "ملاحظة (اختياري)" : kind.endsWith("_message") ? "نص الرسالة" : "نص التقرير"}</span>
         <textarea className={fieldStyle} value={note} maxLength={4000} onChange={(event) => setNote(event.target.value)}
           disabled={busy || pending} required={kind !== "inventory"} rows={3} />
-      </label>
+      </label>}
       <div className="flex flex-wrap gap-2">
         {pending ? <>
           <Button type="button" disabled={busy} onClick={() => void send()}>إعادة إرسال التقرير المعلّق</Button>
@@ -280,27 +461,28 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
             setPending(false);
             setNotice("أزيل التقرير من قائمة الانتظار على هذا الجهاز.");
           }}>إزالة من الانتظار</Button>
-        </> : <Button type="submit" disabled={busy || (kind !== "inventory" && !note.trim())}>
-          {busy ? "جارٍ الإرسال…" : kind === "inventory" ? "إرسال الجرد للمديرية" : kind.endsWith("_message") ? "إرسال الرسالة" : "إرسال التقرير"}
+        </> : <Button type="submit" disabled={busy || archiveLoading || (kind === "school_register" ? !selectedRegister : kind !== "inventory" && !note.trim())}>
+          {busy ? "جارٍ الإرسال…" : kind === "inventory" ? "إرسال الجرد للمديرية" : kind === "school_register" ? "إرسال السجل للمديرية" : kind.endsWith("_message") ? "إرسال الرسالة" : "إرسال التقرير"}
         </Button>}
       </div>
       {notice && <p role="status">{notice}</p>}
-    </form>
-    <section className="space-y-3">
-      <h3 className="font-semibold">سجل الإرسال والردود</h3>
-      {reports.slice(0, limit).map((report) => {
+    </form>}
+    <section hidden={directorate && view === "inventory"} className="space-y-3">
+      <h3 className="font-semibold">{directorate && view === "history" ? "تقارير الجرد السابقة" : "سجل الإرسال والردود"}</h3>
+      {!loading && !readError && !visibleReports.length && <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">لا توجد نتائج في هذا القسم ضمن السجل المعروض.</p>}
+      {visibleReports.map((report) => {
         const isMessage = report.kind.endsWith("_message");
-        const fromSchool = report.kind === "inventory" || report.kind === "reply" || report.kind === "school_message";
-        const canRespond = directorate === fromSchool;
+        const fromSchool = report.kind === "inventory" || report.kind === "school_register" || report.kind === "reply" || report.kind === "school_message";
+        const canRespond = canSend && Boolean(directorate) === fromSchool;
         const related = reports.find((entry) => entry.id === report.parent_id);
-        return <article key={report.id} className="space-y-2 rounded-lg border p-4">
+        return <article key={report.id} className="space-y-2 rounded-xl border bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-medium">{kinds[report.kind]} · {fromSchool ? "من المدرسة" : "من المديرية"}</p>
             <time dateTime={report.created_at} className="text-sm text-muted-foreground">{dateFormat.format(new Date(report.created_at))}</time>
           </div>
           {related && <p className="text-sm text-muted-foreground">بخصوص {kinds[related.kind]} بتاريخ {dateFormat.format(new Date(related.created_at))}</p>}
           {report.note && <p className="whitespace-pre-wrap break-words">{report.note}</p>}
-          {report.kind === "inventory" && <details><summary className="cursor-pointer">عرض أصناف هذا التقرير</summary>
+          {(report.kind === "inventory" || report.kind === "school_register") && <details><summary className="cursor-pointer">عرض أصناف هذا التقرير</summary>
             <InventoryTable items={report.items as InventoryLine[]} />
           </details>}
           <div className="flex flex-wrap gap-2">
@@ -308,7 +490,8 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
           {canRespond && <Button variant="outline" size="sm" disabled={busy || pending} onClick={() => {
             setTarget(report);
             setKind(isMessage ? (directorate ? "directorate_message" : "school_message") : (directorate ? "feedback" : "reply"));
-            document.getElementById("inventory-report-form")?.scrollIntoView({ block: "center" });
+            if (directorate) setView("messages");
+            requestAnimationFrame(() => document.getElementById("inventory-report-form")?.scrollIntoView?.({ block: "center" }));
           }}>{isMessage ? "الرد على الرسالة" : directorate ? "إرسال ملاحظات للمدرسة" : "الرد على المديرية"}</Button>}
           </div>
         </article>;
@@ -325,7 +508,7 @@ function SchoolReports({ userId, school, schoolName, directorate, collectInvento
         <p>المدرسة {schoolName} <bdi>({school})</bdi></p>
         <p>تاريخ التقرير {dateFormat.format(new Date(printReport.created_at))}</p>
         {printReport.note && <p className="whitespace-pre-wrap">{printReport.note}</p>}
-        {printReport.kind === "inventory" && <InventoryTable items={printReport.items as InventoryLine[]} />}
+        {(printReport.kind === "inventory" || printReport.kind === "school_register") && <PrintableInventory items={printReport.items as InventoryLine[]} schoolName={schoolName} />}
       </article>, document.body,
     )}
   </div>;

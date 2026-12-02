@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
 import InventoryExchange from "@/components/InventoryExchange";
-import type { InventoryLine } from "@/lib/inventoryExchange";
+import type { InventoryLine, SavedSchoolRegister } from "@/lib/inventoryExchange";
 import TeacherAbsenceTracker from "@/components/TeacherAbsenceTracker";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinance } from "@/context/FinanceContext";
@@ -51,6 +51,7 @@ interface InventoryItem {
   itemName: string;
   actualBalance: number;
   existing: number;
+  quantity?: number;
   shortage: number;
   surplus: number;
   unitPrice: number;
@@ -270,6 +271,37 @@ function loadInventoryRecords(userId: string, category: string): InventoryRecord
     return data ? JSON.parse(data) : [];
   } catch {
     return [];
+  }
+}
+
+async function collectSavedSchoolRegisters(userId: string): Promise<SavedSchoolRegister[]> {
+  try {
+    const lan = getElectronLanHelper();
+    const connection = await lan?.isConnected();
+    const fromLan = connection?.connected && connection?.mode === "client";
+    const byCategory = await Promise.all(INVENTORY_CATEGORIES.map(async ({ id, label }) => {
+      const key = `${INVENTORY_RECORDS_KEY_PREFIX}${userId}_${id}`;
+      const response = fromLan ? await lan.getData(key) : null;
+      if (fromLan && (!response?.success || (response.data != null && !Array.isArray(response.data)))) {
+        throw new Error("Unavailable LAN register");
+      }
+      const records: InventoryRecord[] = Array.isArray(response?.data) ? response.data : loadInventoryRecords(userId, id);
+      return records.map((record) => ({
+        key: id + "/" + record.id,
+        label: label + " · " + (Number.isNaN(Date.parse(record.savedAt)) ? record.savedAt :
+          new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" }).format(new Date(record.savedAt))),
+        items: record.items.filter((item) => String(item.itemName ?? "").trim()).map((item) => ({
+          category: id, name: String(item.itemName).trim(),
+          balance: Number(item.actualBalance ?? item.quantity ?? 0), existing: Number(item.existing ?? item.quantity ?? 0),
+          shortage: Number(item.shortage ?? 0), surplus: Number(item.surplus ?? 0), disposal: Number(item.disposalQuantity ?? 0),
+        })),
+      }));
+    }));
+    return byCategory.flat();
+  } catch {
+    const error = new Error("تعذر قراءة السجلات المحفوظة. راجع اتصال الشبكة المدرسية.");
+    error.name = "InventoryReadError";
+    throw error;
   }
 }
 
@@ -2215,6 +2247,7 @@ export default function SecretaryPage() {
               key={user.id}
               userId={user.id}
               collectInventory={() => collectInventoryReport(user.id)}
+              collectSavedRegisters={() => collectSavedSchoolRegisters(user.id)}
             />}
           </TabsContent>
 

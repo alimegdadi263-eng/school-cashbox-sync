@@ -11,7 +11,7 @@ export type InventoryLine = {
   disposal: number;
 };
 
-export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message";
+export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register";
 export type InventoryReport = {
   id: string;
   kind: ReportKind;
@@ -21,6 +21,7 @@ export type InventoryReport = {
   created_at: string;
 };
 
+export type SavedSchoolRegister = { key: string; label: string; items: InventoryLine[] };
 export type InventorySchool = { code: string; name: string };
 
 export async function loadInventoryAccess(userId: string) {

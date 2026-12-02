@@ -1,12 +1,53 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { Archive, Files, Inbox, LockKeyhole, LogOut } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
+import DirectorateStock from "@/components/DirectorateStock";
+import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ministryLogo, ministryName, directorateName } from "@/lib/directorateBrand";
 import "./index.css";
+
+function DirectorateWorkspace({ userId }: { userId: string }) {
+  const [duty, setDuty] = useState<Duty | null>();
+  const [view, setView] = useState<"stock" | "schools">("stock");
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("directorate_staff").select("duty").eq("user_id", userId).maybeSingle())
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error && !["PGRST205", "42P01"].includes(error.code)) setFailed(true);
+        else setDuty(data?.duty ?? null);
+      }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [userId, revision]);
+
+  if (failed) return <p role="alert">تعذر تحميل صلاحيات قسم اللوازم. <Button variant="outline" onClick={() => {
+    setFailed(false);
+    setRevision((value) => value + 1);
+  }}>إعادة المحاولة</Button></p>;
+  if (duty === undefined) return <p role="status">جارٍ تحميل صلاحيات قسم اللوازم…</p>;
+  if (duty === null) return <InventoryExchange userId={userId} directorate />;
+
+  const canReadSchools = duty === "head" || duty === "records";
+  return <div className="space-y-5">
+    <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
+      <div><p className="text-sm font-semibold text-[#395c4a]">{staffDuties[duty].title}</p>
+        <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{staffDuties[duty].name}</h2></div>
+      {canReadSchools && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
+        <Button variant={view === "stock" ? "default" : "outline"} aria-pressed={view === "stock"} onClick={() => setView("stock")}>سجلات المديرية</Button>
+        <Button variant={view === "schools" ? "default" : "outline"} aria-pressed={view === "schools"} onClick={() => setView("schools")}>السجلات ومطابقة المدارس</Button>
+      </nav>}
+    </section>
+    {view === "schools" && canReadSchools ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> : <DirectorateStock duty={duty}/>}
+  </div>;
+}
 
 function Directorate() {
   const [session, setSession] = useState<Session | null>();
@@ -48,34 +89,51 @@ function Directorate() {
     }
   }
 
-  return <div className="min-h-screen bg-background text-foreground" dir="rtl">
-    <header className="border-b-4 border-[#b99a4b] bg-[#143b2d] text-white">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
-        <div className="flex items-center gap-4">
-          <img className="h-16 w-16 shrink-0 rounded-full bg-white object-contain p-1" src={ministryLogo} alt="شعار الوزارة" />
-          <div>
-            <p className="text-sm text-white/90">{ministryName}</p>
-            <h1 className="text-lg font-bold sm:text-2xl">{directorateName}</h1>
-            <p className="text-sm text-[#eddeac]">بوابة جرد المدارس والمراسلات</p>
+  return <div className="directorate-shell min-h-screen bg-[#f3f6f3] text-[#142b20]" dir="rtl">
+    <header className="directorate-masthead border-b-[3px] border-[#c8a149] text-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-4">
+          <div className="grid h-[70px] w-[70px] shrink-0 place-items-center rounded-full border border-[#e0bd65] bg-white/10 sm:h-20 sm:w-20">
+            <img className="h-[58px] w-[58px] rounded-full bg-white object-contain p-1 sm:h-16 sm:w-16" src={ministryLogo} alt="شعار الوزارة" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs text-white/85 sm:text-sm">{ministryName}</p>
+            <h1 className="text-lg font-extrabold leading-tight sm:text-2xl">{directorateName}</h1>
+            <p className="text-xs font-medium text-[#f0d99a] sm:text-sm">قسم اللوازم · جرد المدارس والمراسلات</p>
           </div>
         </div>
-        {session && <Button variant="secondary" disabled={working} onClick={() => void signOut()}>تسجيل الخروج</Button>}
+        {session && <Button variant="secondary" className="gap-2" disabled={working} onClick={() => void signOut()}>
+          <LogOut size={16} /> تسجيل الخروج
+        </Button>}
       </div>
     </header>
-    <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+    <main className="mx-auto max-w-7xl px-4 py-6 sm:px-5 lg:px-8 lg:py-8">
       {session === undefined ? <p role="status">جارٍ التحميل…</p> : session ?
-        <InventoryExchange key={session.user.id} userId={session.user.id} directorate /> :
-        <form className="mx-auto max-w-md space-y-4 rounded-lg border bg-card p-6" onSubmit={signIn}>
-          <h2 className="text-xl font-semibold">دخول موظف المديرية</h2>
-          <label className="block space-y-2"><span>البريد الإلكتروني</span>
-            <Input name="email" type="email" dir="ltr" autoComplete="username" required />
-          </label>
-          <label className="block space-y-2"><span>كلمة المرور</span>
-            <Input name="password" type="password" dir="ltr" autoComplete="current-password" required />
-          </label>
-          <Button type="submit" disabled={working}>{working ? "جارٍ الدخول…" : "تسجيل الدخول"}</Button>
-        </form>}
-      {error && <p role="alert">{error}</p>}
+        <>
+          {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
+          <DirectorateWorkspace key={session.user.id} userId={session.user.id} />
+        </> :
+        <div className="mx-auto grid max-w-5xl overflow-hidden rounded-2xl border border-[#d8e4db] bg-white sm:grid-cols-[1.1fr_1fr]">
+          <section className="bg-[#e8f0e9] p-5 sm:p-8 lg:p-10">
+            <h2 className="mb-5 text-2xl font-extrabold text-[#173e31]">بوابة المديرية</h2>
+            <ul className="space-y-4 text-sm font-semibold text-[#284e3d]">
+              <li className="flex items-center gap-3"><Archive size={19}/> إدارة سجلات اللوازم والعهدة ومتابعة جرد المدارس</li>
+              <li className="flex items-center gap-3"><Inbox size={19}/> مراسلة المدارس وطلب تحديث الجرد</li>
+              <li className="flex items-center gap-3"><Files size={19}/> الاطلاع على التقارير السابقة وطباعتها</li>
+            </ul>
+          </section>
+          <form className="space-y-4 p-5 sm:p-8 lg:p-10" onSubmit={signIn}>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#173e31]"><LockKeyhole size={18}/> دخول موظف المديرية</h2>
+            <label className="block space-y-2"><span className="text-sm font-medium">البريد الإلكتروني</span>
+              <Input name="email" type="email" dir="ltr" autoComplete="username" required />
+            </label>
+            <label className="block space-y-2"><span className="text-sm font-medium">كلمة المرور</span>
+              <Input name="password" type="password" dir="ltr" autoComplete="current-password" required />
+            </label>
+            {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+            <Button className="w-full" type="submit" disabled={working}>{working ? "جارٍ الدخول…" : "تسجيل الدخول"}</Button>
+          </form>
+        </div>}
     </main>
   </div>;
 }

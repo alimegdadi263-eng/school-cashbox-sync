@@ -14,6 +14,9 @@ export type Database = {
   }
   public: {
     Tables: {
+      directorate_staff: { Row: { user_id: string; directorate_code: string; duty: "head" | "custody" | "supplies" | "records" }; Insert: never; Update: never; Relationships: [] }
+      directorate_materials: { Row: { id: string; directorate_code: string; desk: "custody" | "supplies"; register: "furniture" | "seals" | "consumables" | "nutrition" | "licenses"; page_no: number; name: string; unit: string }; Insert: never; Update: never; Relationships: [] }
+      directorate_movements: { Row: { id: string; material_id: string; direction: "receive" | "issue" | "dispose"; posted_on: string; reference: string; party: string; quantity: number; serial_from: number | null; serial_to: number | null; signed_by: string | null; recorded_at: string; school_code: string | null; parent_id: string | null; created_by: string | null }; Insert: never; Update: never; Relationships: [] }
       school_section_access: {
         Row: { user_id: string; sections: string[] }
         Insert: { user_id: string; sections?: string[] }
@@ -37,7 +40,7 @@ export type Database = {
           id: string
           school_code: string
           sender_id: string
-          kind: "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message"
+          kind: "inventory" | "feedback" | "request" | "reply" | "school_message" | "directorate_message" | "school_register"
           parent_id: string | null
           note: string
           items: Json
@@ -172,6 +175,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      list_directorate_staff: { Args: { p_code: string }; Returns: { user_id: string; duty: Tables<"directorate_staff">["duty"] }[] }
+      manage_directorate_staff: { Args: { p_code: string; p_duty: string; p_user?: string }; Returns: undefined }
+      add_directorate_material: { Args: { p_register: string; p_page: number; p_name: string; p_unit: string }; Returns: string }
+      post_directorate_movement: {
+        Args: { p_id: string; p_material: string; p_direction: string; p_date: string; p_reference: string; p_party: string;
+          p_quantity: number; p_serial_from?: number; p_serial_to?: number; p_signed_by?: string; p_school?: string; p_custody_material?: string }
+        Returns: undefined
+      }
+      find_custody_materials: { Args: Record<PropertyKey, never>; Returns: { id: string; name: string; unit: string; page_no: number }[] }
+      list_school_deliveries: { Args: { p_school: string; p_before?: string }; Returns: { id: string; name: string; unit: string; register: string;
+        posted_on: string; reference: string; quantity: number; direction: "receive" | "issue"; recorded_at: string }[] }
+      compare_school_supplies: { Args: { p_school: string }; Returns: { name: string; unit: string; issued: number; item_names_found: number; reported: number | null }[] }
       list_inventory_admin: { Args: Record<PropertyKey, never>; Returns: Json }
       save_inventory_admin: {
         Args: { action: string; code: string; account_id?: string; school_name?: string; directorate?: string }

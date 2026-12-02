@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import DirectorateStaffAdmin from "@/components/DirectorateStaffAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -117,6 +118,8 @@ export default function InventoryAdmin() {
         <Button type="submit" disabled={busy}>حفظ ربط المدرسة</Button>
       </form>
     </div>
+    <DirectorateStaffAdmin code={directorate} accounts={registry.accounts.filter((account) =>
+      !account.school && !registry.members.some((member) => member.user_id === account.id))} />
     <h3 className="font-semibold">المدارس الظاهرة للمديرية</h3>
     {schools.length ? <ul className="divide-y rounded-md border">
       {schools.map((school) => {

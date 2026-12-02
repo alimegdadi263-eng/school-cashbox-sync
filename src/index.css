@@ -125,15 +125,55 @@
   }
 }
 
+.stock-register-table { border-collapse: collapse; }
+.stock-register-table :is(th, td) { border: 1px solid #9aaba0; padding: 0.5rem; text-align: center; overflow-wrap: anywhere; }
+.stock-register-table th { background: #e9f2eb; }
+@page stock-wide { size: A4 landscape; margin: 10mm; }
+@media print {
+  #directorate-print.stock-landscape { page: stock-wide; }
+  #directorate-print .stock-register-table th { print-color-adjust: exact; }
+  #directorate-print .stock-register-table thead { display: table-header-group; }
+  #directorate-print .stock-register-table :is(th, td) { padding: 5px; font-size: 9pt; }
+}
+
 #directorate-print { display: none; }
+
+@page directorate-report { size: A4 portrait; margin: 14mm; }
 
 @media print {
   body:has(> #directorate-print) > :not(#directorate-print) { display: none !important; }
-  #directorate-print { display: block; color: #111; background: #fff; font-size: 12pt; }
+  #directorate-print { display: block; page: directorate-report; color: #111; background: #fff; font-size: 12pt; }
   #directorate-print header { display: flex; align-items: center; gap: 16px; border-bottom: 2px solid #284334; padding-bottom: 12px; margin-bottom: 18px; }
   #directorate-print header img { width: 70px; height: 70px; object-fit: contain; }
   #directorate-print h1, #directorate-print h2 { font-size: 16pt; font-weight: 700; }
   #directorate-print p { margin-block: 5px; }
   #directorate-print table { min-width: 0; margin-top: 12px; }
   #directorate-print tr { break-inside: avoid; }
+  #directorate-print .directorate-inventory-page { margin-top: 14px; }
+  #directorate-print .directorate-inventory-page + .directorate-inventory-page { break-before: page; }
+  #directorate-print .directorate-inventory-page h3 { text-align: center; font-size: 13pt; font-weight: 700; }
+  #directorate-print .directorate-inventory-page-number { text-align: center; font-size: 10pt; }
+  #directorate-print .directorate-inventory-page table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  #directorate-print .directorate-inventory-page thead { display: table-header-group; }
+  #directorate-print .directorate-inventory-page :is(th, td) {
+    border: 1px solid #222;
+    text-align: center;
+    padding: 4px 3px;
+    height: 8mm;
+    overflow-wrap: anywhere;
+  }
+  #directorate-print .directorate-inventory-page th {
+    font-weight: 700;
+    font-size: 10pt;
+    background: #d6e4f0;
+    print-color-adjust: exact;
+  }
+  #directorate-print .directorate-inventory-page td:nth-child(2) { text-align: right; }
+  #directorate-print .directorate-inventory-number { width: 11%; }
+  #directorate-print .directorate-inventory-item { width: 31%; }
+  #directorate-print .directorate-inventory-note { width: 18%; }
+}
+
+.directorate-masthead {
+  background: linear-gradient(105deg, #102d23 8%, #174736 65%, #1c563f);
 }
