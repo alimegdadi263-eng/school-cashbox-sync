@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
-import SchoolRegisterMatching, { SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
+import SchoolRegisterMatching, { PagesTable, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
 import type { RegisterPage } from "@/lib/schoolRegisterPages";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
@@ -252,6 +252,10 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
   const canSend = staffDuty !== "records";
   const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching" | "incoming">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [sourcePages, setSourcePages] = useState<{ rows: RegisterPage[]; total: number; categories: Record<string, number> }>();
+  const [sourceError, setSourceError] = useState(false);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceOffset, setSourceOffset] = useState(0);
   const [itemSearch, setItemSearch] = useState("");
   const [reports, setReports] = useState<InventoryReport[]>([]);
   const [latest, setLatest] = useState<InventoryReport | null>(null);
@@ -303,6 +307,25 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     }).catch(() => { if (active) { setReadError(true); setLoading(false); } });
     return () => { active = false; };
   }, [school, limit, revision]);
+
+  useEffect(() => {
+    if (!staffDuty || view !== "inventory") return;
+    let active = true;
+    setSourceLoading(true);
+    setSourceError(false);
+    const timer = window.setTimeout(() => {
+      void Promise.resolve(supabase.rpc("get_school_source_register_pages", {
+        p_school: school, ...(categoryFilter ? { p_category: categoryFilter } : {}),
+        ...(itemSearch.trim() ? { p_search: itemSearch.trim() } : {}), p_offset: sourceOffset,
+      })).then(({ data, error }) => {
+        if (!active) return;
+        if (error) setSourceError(true);
+        else if (data && typeof data === "object" && "rows" in data) setSourcePages(data as typeof sourcePages);
+        setSourceLoading(false);
+      }).catch(() => { if (active) { setSourceError(true); setSourceLoading(false); } });
+    }, itemSearch.trim() ? 200 : 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [staffDuty, view, school, categoryFilter, itemSearch, sourceOffset, revision]);
 
   async function send(create?: () => Promise<InventorySubmission>) {
     if (!canSend || sending.current) return;
@@ -472,14 +495,28 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     {staffDuty === "head" && view !== "messages" && notice && <p role="status">{notice}</p>}
     {readError && <p role="alert">تعذر تحميل التقارير. تحقق من اتصال الإنترنت وحاول مرة ثانية.</p>}
     <section hidden={directorate && view !== "inventory"} className="space-y-3 rounded-xl border bg-white p-4 sm:p-5">
-      <h3 className="font-semibold">{staffDuty ? "تصنيفات المدرسة حسب آخر جرد مُرسل" : "آخر جرد أرسلته المدرسة"}</h3>
+      <h3 className="font-semibold">{staffDuty ? "المواد المرسلة من المدرسة" : "آخر جرد أرسلته المدرسة"}</h3>
       {staffDuty && <nav aria-label="سجلات المواد المدرسية" className="flex flex-wrap gap-2">
         <Button size="sm" variant={!categoryFilter ? "default" : "outline"} aria-pressed={!categoryFilter}
-          onClick={() => setCategoryFilter("")}>كل السجلات</Button>
-        {Object.entries(categories).map(([id, name]) => <Button key={id} size="sm"
+          onClick={() => { setCategoryFilter(""); setSourceOffset(0); }}>كل السجلات</Button>
+        {Object.entries({ ...categories, library: "المكتبة" }).map(([id, name]) => <Button key={id} size="sm"
           variant={categoryFilter === id ? "default" : "outline"} aria-pressed={categoryFilter === id}
-          onClick={() => setCategoryFilter(id)}>{name}{latest ? " (" + (categoryCounts.get(id) ?? 0) + ")" : ""}</Button>)}
+          onClick={() => { setCategoryFilter(id); setSourceOffset(0); }}>{name}
+          {sourcePages ? " (" + (sourcePages.categories[id] ?? 0) + ")" : latest ? " (" + (categoryCounts.get(id) ?? 0) + ")" : ""}</Button>)}
       </nav>}
+      {staffDuty && <label className="block space-y-1 text-sm"><span>البحث في مواد المدرسة</span>
+        <input className={fieldStyle} value={itemSearch} onChange={(event) => { setItemSearch(event.target.value); setSourceOffset(0); }} />
+      </label>}
+      {staffDuty && sourceError && <p className="text-sm text-muted-foreground">تعذر تحميل صفحات السجلات المرسلة.</p>}
+      {staffDuty && sourceLoading && !sourcePages && <p role="status">جارٍ تحميل سجلات المدرسة…</p>}
+      {staffDuty && sourcePages && Object.keys(sourcePages.categories).length > 0 && <>
+        {sourceLoading ? <p role="status">جارٍ تحديث المواد…</p> : sourcePages.rows.length
+          ? <PagesTable rows={sourcePages.rows} /> : <p>لا توجد مواد مرسلة في هذا التصنيف أو البحث.</p>}
+        <div className="flex gap-2">
+          {sourceOffset > 0 && <Button variant="outline" disabled={sourceLoading} onClick={() => setSourceOffset(sourceOffset - 100)}>السابق</Button>}
+          {sourceOffset + 100 < sourcePages.total && <Button variant="outline" disabled={sourceLoading} onClick={() => setSourceOffset(sourceOffset + 100)}>التالي</Button>}
+        </div>
+      </>}
       {latest ? <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{dateFormat.format(new Date(latest.created_at))}</p>
@@ -489,7 +526,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
               date={dateFormat.format(new Date(latest.created_at))} onRemoved={() => onReportRemoved(latest.id)} />}
           </div>
         </div>
-        {directorate && items.length > 0 && <div className="grid gap-3 rounded-lg bg-[#f3f7f3] p-3 sm:grid-cols-2">
+        {directorate && !staffDuty && items.length > 0 && <div className="grid gap-3 rounded-lg bg-[#f3f7f3] p-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span>البحث في الأصناف</span>
             <input className={fieldStyle} value={itemSearch} onChange={(event) => setItemSearch(event.target.value)} />
           </label>
@@ -500,10 +537,13 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
             </select>
           </label>}
         </div>}
-        {directorate && items.length > 0 && !visibleItems.length
-          ? <p className="text-sm text-muted-foreground">لا توجد أصناف تطابق البحث أو التصنيف.</p>
-          : <InventoryTable items={directorate ? visibleItems : items} />}
-      </> : !loading && !readError && <p>لم ترسل المدرسة تقرير جرد بعد.</p>}
+        {(!staffDuty || !sourcePages || Object.keys(sourcePages.categories).length === 0) && (
+          directorate && items.length > 0 && !visibleItems.length
+            ? <p className="text-sm text-muted-foreground">لا توجد أصناف تطابق البحث أو التصنيف.</p>
+            : <InventoryTable items={directorate ? visibleItems : items} />
+        )}
+      </> : !loading && !readError && (!staffDuty || (!sourceLoading && !sourceError && !Object.keys(sourcePages?.categories ?? {}).length)) &&
+        <p>لا توجد مواد مرسلة لهذه المدرسة. تظهر مواد الجهاز بعد إرسال الجرد أو السجلات من برنامج المدرسة.</p>}
     </section>
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
     {staffDuty && (view === "matching" || view === "incoming") &&

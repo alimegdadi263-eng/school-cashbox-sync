@@ -14,6 +14,10 @@ export type Database = {
   }
   public: {
     Tables: {
+      directorate_material_year_summaries: {
+        Row: { directorate_code: string; archive_year: number; updated_at: string; summary: Json }
+        Insert: never; Update: never; Relationships: []
+      }
       school_register_submissions: {
         Row: { id: string; school_code: string; sender_id: string; snapshot: boolean; entries: Json; created_at: string; approved_at: string | null; approved_by: string | null; rejected_at: string | null; rejected_by: string | null; rejection_reason: string | null }
         Insert: never; Update: never; Relationships: []
@@ -469,10 +473,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      prepare_material_archive_cleanup: { Args: { p_year: number }; Returns: Json }
+      close_material_archive_year: { Args: { p_year: number; p_report_ids: string[] }; Returns: number }
       set_custody_transfer_document: {
         Args: { p_id: string; p_expected: string; p_reference: string }
         Returns: undefined
       }
+      get_school_source_register_pages: { Args: { p_school: string; p_category?: string; p_search?: string; p_offset?: number }; Returns: Json }
       list_pending_school_registers: { Args: Record<PropertyKey, never>; Returns: { school_code: string; pending: number }[] }
       submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
       remove_approved_school_register_page: { Args: { p_school: string; p_category: string; p_page: number; p_source: string }; Returns: undefined }

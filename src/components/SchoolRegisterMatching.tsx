@@ -80,7 +80,7 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
 
 type ApprovedPage = RegisterPage & { sourceId: string };
 
-function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: (row: RegisterPage) => React.ReactNode }) {
+export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: (row: RegisterPage) => React.ReactNode }) {
   return <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
     <thead><tr>{["السجل","الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}
       {actions && <th>الإجراءات</th>}</tr></thead>

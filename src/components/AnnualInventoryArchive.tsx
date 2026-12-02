@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import PizZip from "pizzip";
 import { saveAs } from "file-saver";
+import MaterialYearClosing from "@/components/MaterialYearClosing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -105,11 +106,13 @@ export default function AnnualInventoryArchive({ school, userId, directorate = f
     }
   }
 
-  return <form className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4" onSubmit={download}>
+  return <div className="space-y-3"><form className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4" onSubmit={download}>
     <label className="block text-sm font-semibold">سنة الأرشيف
       <Input className="mt-1 w-28" type="number" min={2000} max={currentYear} value={year} onChange={(event) => setYear(event.target.value)} required />
     </label>
     <Button disabled={busy}>{busy ? "جارٍ تجهيز الأرشيف…" : "تنزيل الأرشيف السنوي (ZIP)"}</Button>
     {status && <p className="basis-full text-sm" role="status">{status}</p>}
-  </form>;
+  </form>
+  {directorate && <MaterialYearClosing latestYear={currentYear - 1} />}
+  </div>;
 }
