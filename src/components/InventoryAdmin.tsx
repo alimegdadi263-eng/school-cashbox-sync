@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import SchoolBatchProvisioning from "@/components/SchoolBatchProvisioning";
+import { staffDuties } from "@/lib/directorateSupplies";
+import ChangePasswordDialog from "@/components/ChangePasswordDialog";
 import DirectorateStaffAdmin from "@/components/DirectorateStaffAdmin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,12 +12,15 @@ type Registry = {
   schools: { code: string; name: string; directorate_code: string }[];
   members: { user_id: string; school_code: string | null; directorate_code: string | null }[];
   accounts: Account[];
+  national_logins?: { user_id: string; national_number: string }[];
+  staff?: { user_id: string; duty: string }[];
 };
 
 const directorate = "DIRECTORATE-01";
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3";
 
 export default function InventoryAdmin() {
+  const [accountSearch, setAccountSearch] = useState("");
   const [directory, setDirectory] = useState<{ name: string; national_number: string | null }[]>([]);
   const [nationalNumber, setNationalNumber] = useState("");
   const [registry, setRegistry] = useState<Registry | null>(null);
@@ -92,9 +97,33 @@ export default function InventoryAdmin() {
   if (!registry) return <p role="status">{notice || "جارٍ تحميل إعدادات الربط…"}</p>;
 
   const schools = registry.schools.filter((school) => school.directorate_code === directorate);
+  const staff = new Map(registry.staff?.map(({ user_id, duty }) => [user_id, duty]));
+  const nationalLogins = new Map(registry.national_logins?.map(({ user_id, national_number }) => [user_id, national_number]));
+  const memberships = new Map(registry.members.map((entry) => [entry.user_id, entry]));
+  const schoolNames = new Map(registry.schools.map(({ code, name }) => [code, name]));
+  const accounts = registry.accounts.map((account) => {
+    const duty = staff.get(account.id);
+    const member = memberships.get(account.id);
+    const title = duty === "director" ? "مدير التربية والتعليم" : duty ? staffDuties[duty]?.title ?? duty :
+      account.school ? "حساب مدرسة" : member?.directorate_code ? "حساب بوابة المديرية" : "حساب غير مربوط";
+    return { ...account, title, login: nationalLogins.get(account.id) ?? account.email,
+      name: schoolNames.get(member?.school_code ?? "") ?? account.name ?? "" };
+  }).filter((account) => [account.login, account.email, account.title, account.name].join(" ").toLowerCase()
+    .includes(accountSearch.trim().toLowerCase()));
   const activePortal = registry.members.find((member) => member.directorate_code === directorate);
   return <section dir="rtl" className="space-y-4 rounded-lg border bg-card p-4">
     <h2 className="text-lg font-semibold">إدارة ربط المديرية والمدارس</h2>
+    <section className="space-y-3 rounded-md border p-3">
+      <h3 className="font-semibold">دليل حسابات المدارس والمديرية</h3>
+      <label className="block max-w-md text-sm">بحث عن حساب<Input value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)} /></label>
+      <div className="max-h-96 overflow-auto"><table className="stock-register-table w-full text-sm">
+        <thead className="sticky top-0 bg-card"><tr><th>المدرسة</th><th>الصلاحية</th><th>اسم الدخول</th><th>البريد</th><th>الإجراءات</th></tr></thead>
+        <tbody>{accounts.map((account) => <tr key={account.id}><td>{account.name || "—"}</td><td>{account.title}</td>
+          <td><bdi>{account.login}</bdi></td><td><bdi>{account.email}</bdi></td>
+          <td><ChangePasswordDialog targetUserId={account.id} targetName={account.name ? account.name + " (" + account.login + ")" : account.login} /></td></tr>)}</tbody>
+      </table></div>
+      {!accounts.length && <p className="text-sm">لا توجد حسابات مطابقة.</p>}
+    </section>
     <div className="grid gap-4 md:grid-cols-2">
       <section className="space-y-3 rounded-md border p-3">
         <h3 className="font-semibold">حساب بوابة المديرية</h3>
