@@ -3,6 +3,10 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueRegisterPages, flushRegisterPages, hasPendingRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
 
+export function registerLabel(code: string, labels: Record<string, string>) {
+  return labels[code] ?? (code.startsWith("custom:") ? code.slice(7) : code);
+}
+
 const categoryNames: Record<string, string> = {
   sports: "الرياضة", vocational: "المهني", furniture: "الأثاث", computers: "الحاسوب",
   physics_lab: "الفيزياء", biology_lab: "الأحياء", chemistry_lab: "الكيمياء",
@@ -89,7 +93,7 @@ export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: 
   return <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
     <thead><tr>{["السجل","الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}
       {actions && <th>الإجراءات</th>}</tr></thead>
-    <tbody>{rows.map((row) => <tr key={row.category + "/" + row.page}><td>{categoryNames[row.category] ?? row.category}</td>
+    <tbody>{rows.map((row) => <tr key={row.category + "/" + row.page}><td>{registerLabel(row.category, categoryNames)}</td>
       <td>{row.page}</td><td>{row.name}</td><td>{row.unit || "—"}</td><td>{row.balance}</td><td>{row.existing}</td>{actions && <td>{actions(row)}</td>}</tr>)}</tbody>
   </table></div>;
 }
@@ -102,6 +106,7 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
   const [pending, setPending] = useState<{ id: string; snapshot: boolean; entries: RegisterPage[]; created_at: string }[]>([]);
   const [rows, setRows] = useState<ApprovedPage[]>([]);
   const [removal, setRemoval] = useState<{ key: string; busy: boolean }>();
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState("");
@@ -133,6 +138,15 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [school, revision, category, offset, view]);
+
+  useEffect(() => {
+    if (view !== "approved") return;
+    let active = true;
+    void Promise.resolve(supabase.rpc("list_custom_approved_register_categories", { p_school: school }))
+      .then(({ data }) => { if (active && Array.isArray(data)) setCustomCategories(data); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [school, revision, view]);
 
   async function compare(offset = 0) {
     if (comparing) return;
@@ -234,7 +248,7 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
             <table className="stock-register-table w-full text-sm">
               <thead><tr><th>السجل</th><th>الصفحة</th><th>المادة</th><th>الفرق</th></tr></thead>
               <tbody>{comparison.rows.map(({ category, page, school, directorate }) => <tr key={category + "/" + page}>
-                <td>{categoryNames[category] ?? category}</td><td>{page}</td><td>{school?.name ?? directorate?.name}</td>
+                <td>{registerLabel(category, categoryNames)}</td><td>{page}</td><td>{school?.name ?? directorate?.name}</td>
                 <td>{!school ? "موجودة عند المديرية فقط" : !directorate ? "موجودة عند المدرسة فقط" :
                   <ul>{(Object.keys(comparedFields) as (keyof typeof comparedFields)[])
                     .filter((field) => school[field] !== directorate[field]).map((field) => <li key={field}>
@@ -252,7 +266,7 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
     <label className="block text-sm">السجل
       <select className="ms-2 rounded border bg-background p-2" value={category} onChange={(event) => {
         setCategory(event.target.value); setOffset(0);
-      }}><option value="">جميع السجلات</option>{Object.entries(categoryNames).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
+      }}><option value="">جميع السجلات</option>{[...Object.keys(categoryNames), ...customCategories].map((code) => <option key={code} value={code}>{registerLabel(code, categoryNames)}</option>)}</select>
     </label>
     {!loading && (rows.length ? <PagesTable rows={rows} actions={(row) => {
       const key = row.category + "/" + row.page;

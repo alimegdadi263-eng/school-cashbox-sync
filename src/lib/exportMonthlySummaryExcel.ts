@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { FinanceState } from "@/types/finance";
-import { ARABIC_MONTHS, SUMMARY_ROWS, getAccountMonthData, splitDinarFilsNumeric } from "./monthlySummaryUtils";
+import { ARABIC_MONTHS, monthlySummaryExportRows } from "./monthlySummaryUtils";
 import { addOfficialLogoToExcel } from "@/lib/officialBranding";
 
 export async function exportMonthlySummaryExcel(state: FinanceState, selectedMonthIndex: number) {
@@ -91,59 +91,18 @@ export async function exportMonthlySummaryExcel(state: FinanceState, selectedMon
     });
   });
 
-  // Data rows
-  const allData = SUMMARY_ROWS.map(row => ({ ...row, data: getAccountMonthData(state, row.id, selectedMonthIndex) }));
-
-  allData.forEach((item) => {
-    const d = item.data;
-    const [odD, odF] = splitDinarFilsNumeric(d.openDebit);
-    const [ocD, ocF] = splitDinarFilsNumeric(d.openCredit);
-    const noSwap = ["cashBox", "bank", "advances"].includes(item.id);
-    const receiptVal = noSwap ? d.duringDebit : d.duringCredit;
-    const paymentVal = noSwap ? d.duringCredit : d.duringDebit;
-    const [ddD, ddF] = splitDinarFilsNumeric(receiptVal);
-    const [dcD, dcF] = splitDinarFilsNumeric(paymentVal);
-    const [edD, edF] = splitDinarFilsNumeric(d.endDebit);
-    const [ecD, ecF] = splitDinarFilsNumeric(d.endCredit);
-
-    const row = ws.addRow([item.label, odF, odD, ocF, ocD, ddF, ddD, dcF, dcD, edF, edD, ecF, ecD]);
-    row.height = 22;
+  const rows = monthlySummaryExportRows(state, selectedMonthIndex);
+  rows.forEach(({ label, values }, index) => {
+    const total = index === rows.length - 1;
+    const row = ws.addRow([label, ...values]);
+    row.height = total ? 26 : 22;
     row.eachCell({ includeEmpty: true }, (cell, colNum) => {
-      cell.font = colNum === 1 ? boldBodyFont : bodyFont;
+      cell.font = total ? { ...boldBodyFont, size: 11 } : colNum === 1 ? boldBodyFont : bodyFont;
       cell.alignment = colNum === 1 ? rightAlign : centerAlign;
       cell.border = thinBorder;
+      if (colNum % 2 === 0) cell.numFmt = "000";
+      if (total) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF2F8" } };
     });
-  });
-
-  // Totals
-  const totals = allData.reduce((acc, r) => {
-    const noSwap = ["cashBox", "bank", "advances"].includes(r.id);
-    const receipt = noSwap ? r.data.duringDebit : r.data.duringCredit;
-    const payment = noSwap ? r.data.duringCredit : r.data.duringDebit;
-    return {
-      openDebit: acc.openDebit + r.data.openDebit,
-      openCredit: acc.openCredit + r.data.openCredit,
-      duringReceipt: acc.duringReceipt + receipt,
-      duringPayment: acc.duringPayment + payment,
-      endDebit: acc.endDebit + r.data.endDebit,
-      endCredit: acc.endCredit + r.data.endCredit,
-    };
-  }, { openDebit: 0, openCredit: 0, duringReceipt: 0, duringPayment: 0, endDebit: 0, endCredit: 0 });
-
-  const [todD, todF] = splitDinarFilsNumeric(totals.openDebit);
-  const [tocD, tocF] = splitDinarFilsNumeric(totals.openCredit);
-  const [tddD, tddF] = splitDinarFilsNumeric(totals.duringReceipt);
-  const [tdcD, tdcF] = splitDinarFilsNumeric(totals.duringPayment);
-  const [tedD, tedF] = splitDinarFilsNumeric(totals.endDebit);
-  const [tecD, tecF] = splitDinarFilsNumeric(totals.endCredit);
-
-  const totRow = ws.addRow(["المجموع", todF, todD, tocF, tocD, tddF, tddD, tdcF, tdcD, tedF, tedD, tecF, tecD]);
-  totRow.height = 26;
-  totRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
-    cell.font = { ...boldBodyFont, size: 11 };
-    cell.alignment = colNum === 1 ? rightAlign : centerAlign;
-    cell.border = thinBorder;
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF2F8" } };
   });
 
   // Notes & signatures

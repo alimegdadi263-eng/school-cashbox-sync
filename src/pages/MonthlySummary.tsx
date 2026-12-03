@@ -31,9 +31,9 @@ export default function MonthlySummary() {
     data: getAccountMonthData(state, row.id, monthIndex, selectedYear),
   }));
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
-      exportMonthlySummaryExcel(state, monthIndex);
+      await exportMonthlySummaryExcel(state, monthIndex);
     } catch (error) {
       toast({
         title: "فشل التصدير",

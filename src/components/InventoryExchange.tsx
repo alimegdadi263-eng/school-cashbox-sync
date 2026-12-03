@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
-import SchoolRegisterMatching, { PagesTable, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
+import SchoolRegisterMatching, { PagesTable, registerLabel, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
 import type { RegisterPage } from "@/lib/schoolRegisterPages";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
@@ -190,7 +190,7 @@ function InventoryTable({ items }: { items: InventoryLine[] }) {
           <th key={header} scope="col" className="p-2">{header}</th>)}
       </tr></thead>
       <tbody>{items.map((line, index) => <tr key={index} className="border-b">
-        {[categories[line.category] ?? line.category, line.name, line.balance, line.existing, line.shortage, line.surplus, line.disposal].map(
+        {[registerLabel(line.category, categories), line.name, line.balance, line.existing, line.shortage, line.surplus, line.disposal].map(
           (value, column) => <td key={column} className="p-2">{value}</td>,
         )}
       </tr>)}</tbody>
@@ -211,7 +211,7 @@ function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; sch
   }
 
   return [...grouped.entries()].flatMap(([category, rows]) => {
-    const heading = categories[category] ?? category;
+    const heading = registerLabel(category, categories);
     const totalPages = Math.ceil(rows.length / inventoryRowsPerPage);
     return Array.from({ length: totalPages }, (_, page) => {
       const first = page * inventoryRowsPerPage;
@@ -500,9 +500,9 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
       {staffDuty && <nav aria-label="سجلات المواد المدرسية" className="flex flex-wrap gap-2">
         <Button size="sm" variant={!categoryFilter ? "default" : "outline"} aria-pressed={!categoryFilter}
           onClick={() => { setCategoryFilter(""); setSourceOffset(0); }}>كل السجلات</Button>
-        {Object.entries({ ...categories, library: "المكتبة" }).map(([id, name]) => <Button key={id} size="sm"
+        {[...new Set([...Object.keys(categories), "library", ...Object.keys(sourcePages?.categories ?? {}), ...availableCategories])].map((id) => <Button key={id} size="sm"
           variant={categoryFilter === id ? "default" : "outline"} aria-pressed={categoryFilter === id}
-          onClick={() => { setCategoryFilter(id); setSourceOffset(0); }}>{name}
+          onClick={() => { setCategoryFilter(id); setSourceOffset(0); }}>{registerLabel(id, { ...categories, library: "المكتبة" })}
           {sourcePages ? " (" + (sourcePages.categories[id] ?? 0) + ")" : latest ? " (" + (categoryCounts.get(id) ?? 0) + ")" : ""}</Button>)}
       </nav>}
       {staffDuty && <label className="block space-y-1 text-sm"><span>البحث في مواد المدرسة</span>
@@ -534,7 +534,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
           {!staffDuty && <label className="space-y-1 text-sm"><span>تصنيف الأصناف</span>
             <select className={fieldStyle} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
               <option value="">كل التصنيفات</option>
-              {availableCategories.map((id) => <option key={id} value={id}>{categories[id] ?? id}</option>)}
+              {availableCategories.map((id) => <option key={id} value={id}>{registerLabel(id, categories)}</option>)}
             </select>
           </label>}
         </div>}

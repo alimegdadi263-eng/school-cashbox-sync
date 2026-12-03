@@ -1,14 +1,8 @@
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType, AlignmentType, BorderStyle } from "docx";
 import { saveAs } from "file-saver";
 import { FinanceState } from "@/types/finance";
-import { ARABIC_MONTHS, SUMMARY_ROWS, getAccountMonthData } from "./monthlySummaryUtils";
+import { ARABIC_MONTHS, monthlySummaryExportRows } from "./monthlySummaryUtils";
 import { officialLogoParagraph } from "@/lib/officialBranding";
-
-const splitAmount = (n: number) => {
-  const dinars = Math.floor(Math.abs(n));
-  const fils = Math.round((Math.abs(n) - dinars) * 1000);
-  return { dinars: dinars > 0 ? String(dinars) : "", fils: fils > 0 ? String(fils) : "" };
-};
 
 const cellBorders = {
   top: { style: BorderStyle.SINGLE, size: 1 },
@@ -45,105 +39,26 @@ const makeCell = (text: string, opts?: {
 export async function generateMonthlySummaryDocx(state: FinanceState, selectedMonthIndex: number) {
   const selectedMonth = ARABIC_MONTHS[selectedMonthIndex] || state.currentMonth;
 
-  const allData = SUMMARY_ROWS.map(row => ({
-    ...row,
-    data: getAccountMonthData(state, row.id, selectedMonthIndex),
-  }));
+  const headerRow1 = new TableRow({ tableHeader: true, children: [
+    makeCell("الحساب", { bold: true, rowSpan: 3, shading: "d9e2f3" }),
+    ...[["الرصيد المدور في بداية كل شهر", 4], ["المقبوضات خلال الشهر", 2],
+      ["المدفوع خلال الشهر", 2], ["الرصيد المدور في نهاية الشهر", 4]].map(([text, span]) =>
+      makeCell(String(text), { bold: true, colSpan: Number(span), shading: "d9e2f3", fontSize: 20 })),
+  ] });
+  const headerRow2 = new TableRow({ tableHeader: true, children: ["من", "إلى", "من", "إلى", "من", "إلى"]
+    .map((text) => makeCell(text, { bold: true, colSpan: 2, shading: "e2efda" })) });
+  const headerRow3 = new TableRow({ tableHeader: true, children: Array.from({ length: 12 }, (_, index) =>
+    makeCell(index % 2 === 0 ? "فلس" : "دينار", { bold: true, shading: "f2f2f2", fontSize: 18 })) });
 
-  const totals = allData.reduce(
-    (acc, row) => ({
-      openDebit: acc.openDebit + row.data.openDebit,
-      openCredit: acc.openCredit + row.data.openCredit,
-      duringDebit: acc.duringDebit + row.data.duringDebit,
-      duringCredit: acc.duringCredit + row.data.duringCredit,
-      endDebit: acc.endDebit + row.data.endDebit,
-      endCredit: acc.endCredit + row.data.endCredit,
-    }),
-    { openDebit: 0, openCredit: 0, duringDebit: 0, duringCredit: 0, endDebit: 0, endCredit: 0 }
-  );
-
-  const headerRow1 = new TableRow({
-    children: [
-      makeCell("الحساب", { bold: true, rowSpan: 2, shading: "d9e2f3", fontSize: 24 }),
-      makeCell("الرصيد المدور في بداية كل شهر", { bold: true, colSpan: 4, shading: "d9e2f3", fontSize: 20 }),
-      makeCell("المقبوضات خلال الشهر", { bold: true, colSpan: 2, rowSpan: 2, shading: "d9e2f3", fontSize: 20 }),
-      makeCell("المدفوع خلال الشهر", { bold: true, colSpan: 2, rowSpan: 2, shading: "d9e2f3", fontSize: 20 }),
-      makeCell("الرصيد المدور في نهاية الشهر", { bold: true, colSpan: 4, shading: "d9e2f3", fontSize: 20 }),
-    ],
-  });
-
-  const headerRow2 = new TableRow({
-    children: [
-      makeCell("من", { bold: true, colSpan: 2, shading: "e2efda", fontSize: 20 }),
-      makeCell("إلى", { bold: true, colSpan: 2, shading: "fce4d6", fontSize: 20 }),
-      makeCell("من", { bold: true, colSpan: 2, shading: "e2efda", fontSize: 20 }),
-      makeCell("إلى", { bold: true, colSpan: 2, shading: "fce4d6", fontSize: 20 }),
-    ],
-  });
-
-  const headerRow3 = new TableRow({
-    children: [
-      makeCell("", { shading: "f2f2f2" }),
-      makeCell("دينار", { bold: true, shading: "e2efda", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "e2efda", fontSize: 18 }),
-      makeCell("دينار", { bold: true, shading: "fce4d6", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "fce4d6", fontSize: 18 }),
-      makeCell("دينار", { bold: true, shading: "f2f2f2", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "f2f2f2", fontSize: 18 }),
-      makeCell("دينار", { bold: true, shading: "f2f2f2", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "f2f2f2", fontSize: 18 }),
-      makeCell("دينار", { bold: true, shading: "e2efda", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "e2efda", fontSize: 18 }),
-      makeCell("دينار", { bold: true, shading: "fce4d6", fontSize: 18 }),
-      makeCell("فلس", { bold: true, shading: "fce4d6", fontSize: 18 }),
-    ],
-  });
-
-  const dataRows = allData.map(row => {
-    const d = row.data;
-    const openD = splitAmount(d.openDebit);
-    const openC = splitAmount(d.openCredit);
-    const durD = splitAmount(d.duringDebit);
-    const durC = splitAmount(d.duringCredit);
-    const endD = splitAmount(d.endDebit);
-    const endC = splitAmount(d.endCredit);
-
-    return new TableRow({
-      children: [
-        makeCell(row.label, { bold: true, alignment: AlignmentType.LEFT, fontSize: 22 }),
-        makeCell(openD.dinars), makeCell(openD.fils),
-        makeCell(openC.dinars), makeCell(openC.fils),
-        makeCell(durD.dinars), makeCell(durD.fils),
-        makeCell(durC.dinars), makeCell(durC.fils),
-        makeCell(endD.dinars), makeCell(endD.fils),
-        makeCell(endC.dinars), makeCell(endC.fils),
-      ],
-    });
-  });
-
-  const tOpenD = splitAmount(totals.openDebit);
-  const tOpenC = splitAmount(totals.openCredit);
-  const tDurD = splitAmount(totals.duringDebit);
-  const tDurC = splitAmount(totals.duringCredit);
-  const tEndD = splitAmount(totals.endDebit);
-  const tEndC = splitAmount(totals.endCredit);
-
-  const totalRow = new TableRow({
-    children: [
-      makeCell("المجموع", { bold: true, shading: "d9e2f3", alignment: AlignmentType.LEFT, fontSize: 24 }),
-      makeCell(tOpenD.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tOpenD.fils, { bold: true, shading: "d9e2f3" }),
-      makeCell(tOpenC.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tOpenC.fils, { bold: true, shading: "d9e2f3" }),
-      makeCell(tDurD.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tDurD.fils, { bold: true, shading: "d9e2f3" }),
-      makeCell(tDurC.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tDurC.fils, { bold: true, shading: "d9e2f3" }),
-      makeCell(tEndD.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tEndD.fils, { bold: true, shading: "d9e2f3" }),
-      makeCell(tEndC.dinars, { bold: true, shading: "d9e2f3" }),
-      makeCell(tEndC.fils, { bold: true, shading: "d9e2f3" }),
-    ],
+  const rows = monthlySummaryExportRows(state, selectedMonthIndex);
+  const dataRows = rows.map(({ label, values }, index) => {
+    const total = index === rows.length - 1;
+    const shading = total ? "d9e2f3" : undefined;
+    return new TableRow({ children: [
+      makeCell(label, { bold: true, alignment: AlignmentType.RIGHT, shading }),
+      ...values.map((value, col) => makeCell(value === "" ? "" : col % 2 === 0
+        ? String(value).padStart(3, "0") : String(value), { bold: total, shading, fontSize: 18 })),
+    ] });
   });
 
   const doc = new Document({
@@ -172,7 +87,8 @@ export async function generateMonthlySummaryDocx(state: FinanceState, selectedMo
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           visuallyRightToLeft: true,
-          rows: [headerRow1, headerRow2, headerRow3, ...dataRows, totalRow],
+          columnWidths: [1900, ...Array(12).fill(720)],
+          rows: [headerRow1, headerRow2, headerRow3, ...dataRows],
         }),
         new Paragraph({ spacing: { before: 300 }, bidirectional: true, children: [
           new TextRun({ text: "ملاحظات:", bold: true, font: "Traditional Arabic", size: 22, rightToLeft: true }),

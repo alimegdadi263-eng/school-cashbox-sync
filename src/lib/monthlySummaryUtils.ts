@@ -88,20 +88,35 @@ export function getAccountMonthData(
   return { openDebit, openCredit, duringDebit, duringCredit, endDebit, endCredit };
 }
 
+export function monthlySummaryExportRows(state: FinanceState, month: number) {
+  const rows = SUMMARY_ROWS.map(({ id, label }) => {
+    const data = getAccountMonthData(state, id, month);
+    const debitIsReceipt = ["cashBox", "bank", "advances"].includes(id);
+    return { label, amounts: [data.openDebit, data.openCredit,
+      debitIsReceipt ? data.duringDebit : data.duringCredit,
+      debitIsReceipt ? data.duringCredit : data.duringDebit,
+      data.endDebit, data.endCredit] };
+  });
+  const totals = rows.reduce((sum, row) => sum.map((value, index) => value + row.amounts[index]), [0, 0, 0, 0, 0, 0]);
+  return [...rows, { label: "المجموع", amounts: totals }].map(({ label, amounts }) => ({
+    label,
+    values: amounts.flatMap((amount) => {
+      const [dinar, fils] = splitDinarFilsNumeric(amount);
+      return [fils, dinar];
+    }),
+  }));
+}
+
 /** Split a number into دينار and فلس */
 export function splitDinarFils(value: number): [string, string] {
   if (value === 0) return ["-", "-"];
-  const abs = Math.abs(value);
-  const dinar = Math.floor(abs);
-  const fils = Math.round((abs - dinar) * 1000);
-  return [dinar.toLocaleString("ar-JO"), fils.toString().padStart(3, "0")];
+  const [dinar, fils] = splitDinarFilsNumeric(value);
+  return [dinar.toLocaleString("ar-JO"), String(fils).padStart(3, "0")];
 }
 
 /** Split for numeric (Excel) usage */
 export function splitDinarFilsNumeric(value: number): [number | string, number | string] {
   if (value === 0) return ["", ""];
-  const abs = Math.abs(value);
-  const dinar = Math.floor(abs);
-  const fils = Math.round((abs - dinar) * 1000);
-  return [dinar, fils];
+  const milli = Math.round(Math.abs(value) * 1000);
+  return [Math.floor(milli / 1000), milli % 1000];
 }

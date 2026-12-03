@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
-import { enqueueRegisterDeletion, enqueueRegisterPages, flushRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
+import { enqueueRegisterDeletion, enqueueRegisterPages, flushRegisterPages, hasPendingRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
 import { libraryStorageKey, type LibraryEntry } from "@/lib/libraryRegister";
+import { exportSchoolRegister, readSchoolRegisterRows, type SchoolStockMovement } from "@/lib/schoolRegisterFiles";
 import { lanLoad } from "@/hooks/useLanStorage";
 import LibraryRegister from "@/components/LibraryRegister";
 import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
@@ -43,23 +44,12 @@ import { saveAs } from "file-saver";
 import PizZip from "pizzip";
 import ImportMappingDialog, { type SystemField, type ImportMappingResult, shouldSkipRow } from "@/components/ImportMappingDialog";
 import {
-  fillInterrogationForm, fillCasualLeaveForm, fillNoPaymentForm, exportInventoryCustodyDocx,
+  fillInterrogationForm, fillCasualLeaveForm, fillNoPaymentForm,
   exportDisposalDocx,
-  type InventoryCustodyItem,
   type DisposalDocxItem,
 } from "@/lib/fillSecretaryForms";
 
 // ─── Types ───
-type SchoolStockMovement = {
-  id: string;
-  date: string;
-  reference: string;
-  party: string;
-  direction: "receive" | "issue";
-  quantity: number;
-  balance: number;
-};
-
 interface InventoryItem {
   id: string;
   serialNumber: number;
@@ -126,6 +116,13 @@ const INVENTORY_CATEGORIES = [
   { id: "textbooks", label: "الكتب المدرسية", icon: "📚" },
   { id: "other", label: "مواد أخرى", icon: "📦" },
 ];
+
+type RegisterCategory = (typeof INVENTORY_CATEGORIES)[number];
+type RegisterSettings = { custom: RegisterCategory[]; hidden: string[] };
+const emptyRegisterSettings: RegisterSettings = { custom: [], hidden: [] };
+const registerSettingsKey = (userId: string) => "school_inventory_register_settings_" + userId;
+const activeRegisters = ({ custom, hidden }: RegisterSettings) =>
+  [...INVENTORY_CATEGORIES, ...custom].filter(({ id }) => !hidden.includes(id));
 
 interface InventoryRecord {
   id: string;
@@ -247,7 +244,7 @@ async function collectInventoryReport(userId: string): Promise<(InventoryLine & 
     const lan = getElectronLanHelper();
     const connection = await lan?.isConnected();
     const connectedClient = connection?.connected && connection?.mode === "client";
-    const byCategory = await Promise.all(INVENTORY_CATEGORIES.map(async ({ id }) => {
+    const byCategory = await Promise.all(activeRegisters(await lanLoad(registerSettingsKey(userId), emptyRegisterSettings)).map(async ({ id }) => {
       const key = `${STORAGE_KEY_PREFIX}${userId}_${id}`;
       const saved = localStorage.getItem(key);
       const local = saved === null ? [] : JSON.parse(saved);
@@ -284,6 +281,17 @@ async function collectInventoryReport(userId: string): Promise<(InventoryLine & 
   }
 }
 
+async function collectRegisterPages(userId: string): Promise<RegisterPage[]> {
+  const [materials, library] = await Promise.all([
+    collectInventoryReport(userId), lanLoad<LibraryEntry[]>(libraryStorageKey(userId), []),
+  ]);
+  return [
+    ...materials.map(({ category, page, name, unit, balance, existing }) => ({ category, page, name, unit, balance, existing })),
+    ...library.map((entry) => ({ category: "library", page: entry.serial, name: entry.title, unit: "نسخة",
+      balance: 1, existing: entry.outgoingNumber || entry.outgoingDate ? 0 : 1 })),
+  ];
+}
+
 function saveInventory(userId: string, category: string, items: InventoryItem[]) {
   lanSyncSave(`${STORAGE_KEY_PREFIX}${userId}_${category}`, items);
 }
@@ -302,7 +310,7 @@ async function collectSavedSchoolRegisters(userId: string): Promise<SavedSchoolR
     const lan = getElectronLanHelper();
     const connection = await lan?.isConnected();
     const fromLan = connection?.connected && connection?.mode === "client";
-    const byCategory = await Promise.all(INVENTORY_CATEGORIES.map(async ({ id, label }) => {
+    const byCategory = await Promise.all(activeRegisters(await lanLoad(registerSettingsKey(userId), emptyRegisterSettings)).map(async ({ id, label }) => {
       const key = `${INVENTORY_RECORDS_KEY_PREFIX}${userId}_${id}`;
       const response = fromLan ? await lan.getData(key) : null;
       if (fromLan && (!response?.success || (response.data != null && !Array.isArray(response.data)))) {
@@ -366,7 +374,7 @@ function InventoryTab({
   committeeMember,
   committeeMember2,
 }: {
-  category: typeof INVENTORY_CATEGORIES[0];
+  category: RegisterCategory;
   userId: string;
   schoolName: string;
   directorateName: string;
@@ -737,119 +745,40 @@ function InventoryTab({
     toast({ title: `تم ترحيل ${candidates.length} مادة وخصمها من الجرد` });
   };
 
-  const exportExcel = async () => {
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet(category.label);
-    ws.views = [{ rightToLeft: true }];
+  async function exportRegister(type: "excel" | "word", empty = false) {
+    try {
+      const title = (empty ? "نموذج فارغ - " : "") + category.label + " - " + schoolName;
+      await exportSchoolRegister(title, empty ? [] : items.map((item) => ({
+        pageNumber: item.pageNumber ?? item.serialNumber, itemName: item.itemName, unit: item.unit ?? "",
+        actualBalance: item.actualBalance, existing: item.existing, unitPrice: item.unitPrice,
+        movements: item.movements ?? [],
+      })), type);
+    } catch {
+      toast({ title: "تعذر تصدير السجل", variant: "destructive" });
+    }
+  }
 
-    ws.addRow(["وزارة التربية والتعليم وتنمية الموارد البشرية"]);
-    ws.mergeCells(1, 1, 1, 8);
-    ws.getRow(1).getCell(1).font = { name: FONT_NAME, bold: true, size: 14 };
-    ws.getRow(1).getCell(1).alignment = { horizontal: "center" };
-
-    ws.addRow([`${schoolName} - جرد ${category.label}`]);
-    ws.mergeCells(2, 1, 2, 8);
-    ws.getRow(2).getCell(1).font = { name: FONT_NAME, bold: true, size: 14 };
-    ws.getRow(2).getCell(1).alignment = { horizontal: "center" };
-    ws.addRow([]);
-
-    const headers = ["رقم السجل", "اللوازم", "الرصيد الفعلي", "الموجود", "النقص", "الزيادة", "السعر الإفرادي (دينار/فلس)", "السعر الإجمالي (دينار/فلس)"];
-    const hRow = ws.addRow(headers);
-    hRow.eachCell((cell) => {
-      cell.font = { name: FONT_NAME, bold: true, size: 12, color: { argb: "FFFFFFFF" } };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2B3A55" } };
-      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-      cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
-    });
-
-    items.forEach((item) => {
-      const unitLabel = `${item.unitPrice.toFixed(3)} (${getCurrencyBreakdownLabel(item.unitPrice)})`;
-      const totalLabel = `${item.totalPrice.toFixed(3)} (${getCurrencyBreakdownLabel(item.totalPrice)})`;
-      const row = ws.addRow([
-        item.serialNumber,
-        item.itemName,
-        item.actualBalance,
-        item.existing,
-        item.shortage,
-        item.surplus,
-        unitLabel,
-        totalLabel,
-      ]);
-      row.eachCell((cell) => {
-        cell.font = { name: FONT_NAME, size: 12 };
-        cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-        cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
-      });
-    });
-
-    ws.getColumn(1).width = 10;
-    ws.getColumn(2).width = 30;
-    ws.getColumn(3).width = 14;
-    ws.getColumn(4).width = 12;
-    ws.getColumn(5).width = 10;
-    ws.getColumn(6).width = 10;
-    ws.getColumn(7).width = 28;
-    ws.getColumn(8).width = 28;
-
-    const buffer = await wb.xlsx.writeBuffer();
-    saveAs(new Blob([buffer]), `جرد_${category.label}_${schoolName}.xlsx`);
-    toast({ title: "تم تصدير الجرد إلى Excel" });
-  };
-
-  const exportEmptyTemplate = async () => {
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet(`نموذج جرد ${category.label}`);
-    ws.views = [{ rightToLeft: true, state: "frozen", ySplit: 1 }];
-    const headers = ["رقم السجل", "اللوازم", "الرصيد الفعلي", "الموجود", "النقص", "الزيادة", "السعر الإفرادي", "السعر الإجمالي"];
-    const headerRow = ws.addRow(headers);
-    headerRow.height = 30;
-    headerRow.eachCell((cell) => {
-      cell.font = { name: FONT_NAME, bold: true, size: 12, color: { argb: "FFFFFFFF" } };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2B3A55" } };
-      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-      cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
-    });
-    for (let index = 1; index <= 30; index += 1) {
-      const row = ws.addRow([index, "", "", "", "", "", "", ""]);
-      row.height = 24;
-      row.eachCell({ includeEmpty: true }, (cell) => {
-        cell.font = { name: FONT_NAME, size: 12, color: { argb: "FF0000FF" } };
-        cell.alignment = { horizontal: "center", vertical: "middle" };
-        cell.border = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
+  function importRegister(rows: string[][]) {
+    const imported = readSchoolRegisterRows(rows);
+    if (!imported) return false;
+    if (!imported.length) throw new Error("لا توجد صفحات مدخلة في النموذج");
+    const pages = new Map(items.map((item) => [item.pageNumber ?? item.serialNumber, item]));
+    if (imported.some((page) => pages.has(page.pageNumber)) &&
+      !window.confirm("الملف يحتوي أرقام صفحات موجودة. هل تريد استبدال بيانات هذه الصفحات وحركاتها؟")) return true;
+    for (const page of imported) {
+      const prior = pages.get(page.pageNumber);
+      const shortage = Math.max(0, page.actualBalance - page.existing);
+      const surplus = Math.max(0, page.existing - page.actualBalance);
+      pages.set(page.pageNumber, { ...page, id: prior?.id ?? generateId(), serialNumber: page.pageNumber,
+        shortage, surplus, totalPrice: page.unitPrice * shortage,
+        disposalQuantity: getInitialDisposalQuantity(page.existing, shortage, prior?.disposalQuantity),
       });
     }
-    [10, 30, 16, 14, 12, 12, 18, 18].forEach((width, index) => { ws.getColumn(index + 1).width = width; });
-    const buffer = await wb.xlsx.writeBuffer();
-    saveAs(new Blob([buffer]), `نموذج_جرد_فارغ_${category.label}.xlsx`);
-    toast({ title: "تم تصدير نموذج الجرد الفارغ" });
-  };
-
-  const exportDocx = async () => {
-    const custodyItems: InventoryCustodyItem[] = items.map((item) => ({
-      serialNumber: item.serialNumber,
-      itemName: item.itemName,
-      actualBalance: item.actualBalance,
-      existing: item.existing,
-      shortage: item.shortage,
-      surplus: item.surplus,
-      unitPrice: item.unitPrice,
-      totalPrice: item.totalPrice,
-    }));
-
-    await exportInventoryCustodyDocx({
-      school: schoolName,
-      directorate: directorateName,
-      categoryLabel: category.label,
-      items: custodyItems,
-      directorName,
-      committeeMember1: committeeMember,
-      committeeMember2: committeeMember2,
-      custodian: "",
-      date: format(new Date(), "yyyy/MM/dd"),
-    });
-
-    toast({ title: "تم تصدير نموذج الجرد (Word)" });
-  };
+    save([...pages.values()].map((item) => ({ ...item, pageNumber: item.pageNumber ?? item.serialNumber })));
+    toast({ title: "تم استيراد " + imported.length + " صفحة مع حركاتها",
+      description: "لمزامنة الصفحات المستوردة، أرسل السجلات الحالية من تقارير المديرية." });
+    return true;
+  }
 
   /** Extract rows from Word file and open mapping dialog */
   const importWord = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -862,19 +791,14 @@ function InventoryTab({
       const xml = zip.file("word/document.xml")?.asText();
       if (!xml) throw new Error("ملف Word غير صالح");
 
-      const allRows: string[][] = [];
-      const rowMatches = xml.match(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g) || [];
-
-      for (const rowXml of rowMatches) {
-        const cellMatches = rowXml.match(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g) || [];
-        const cells = cellMatches.map((cellXml) => {
-          const textParts = cellXml.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) || [];
-          return textParts.map((part) => part.replace(/<[^>]*>/g, "")).join("").trim();
-        });
-        if (cells.some(c => c)) allRows.push(cells);
-      }
-
-      if (allRows.length === 0) throw new Error("لم يتم العثور على بيانات");
+      const document = new DOMParser().parseFromString(xml, "application/xml");
+      const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+      const allRows = [...document.getElementsByTagNameNS(ns, "tr")].map((row) =>
+        [...row.getElementsByTagNameNS(ns, "tc")].map((cell) =>
+          [...cell.getElementsByTagNameNS(ns, "t")].map((part) => part.textContent).join("").trim()
+        )).filter((row) => row.some(Boolean));
+      if (importRegister(allRows)) return;
+      if (!allRows.length) throw new Error("لم يتم العثور على بيانات");
 
       // Find header row (first row with content) and use it as columns
       const headerRow = allRows[0];
@@ -891,9 +815,9 @@ function InventoryTab({
       setMappingOpen(true);
     } catch (error) {
       toast({ title: "خطأ في قراءة الملف", description: String(error), variant: "destructive" });
+    } finally {
+      if (wordInputRef.current) wordInputRef.current.value = "";
     }
-
-    if (wordInputRef.current) wordInputRef.current.value = "";
   };
 
   /** Extract rows from Excel file and open mapping dialog */
@@ -910,6 +834,8 @@ function InventoryTab({
       const getCellText = (row: ExcelJS.Row, colIndex: number) => {
         const raw = row.getCell(colIndex).value as any;
         if (raw === null || raw === undefined) return "";
+        if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+        if (Array.isArray(raw?.richText)) return row.getCell(colIndex).text;
         if (typeof raw === "object" && raw.result !== undefined && raw.result !== null) return String(raw.result);
         if (typeof raw === "object" && raw.text !== undefined && raw.text !== null) return String(raw.text);
         return String(raw);
@@ -923,6 +849,8 @@ function InventoryTab({
       });
 
       if (allRows.length === 0) throw new Error("لم يتم العثور على بيانات");
+
+      if (importRegister(allRows)) return;
 
       // Find header row
       let headerIdx = 0;
@@ -947,9 +875,9 @@ function InventoryTab({
       setMappingOpen(true);
     } catch (error) {
       toast({ title: "خطأ في قراءة الملف", description: String(error), variant: "destructive" });
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
-
-    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   /** Handle confirmed mapping from the dialog */
@@ -1026,19 +954,20 @@ function InventoryTab({
           </Button>
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={importExcel} />
 
-          <Button size="sm" variant="outline" onClick={exportEmptyTemplate}>
-            <FileDown className="w-4 h-4 ml-1" /> نموذج فارغ
+          <Button size="sm" variant="outline" onClick={() => void exportRegister("excel", true)}>
+            <FileDown className="w-4 h-4 ml-1" /> نموذج Excel فارغ
           </Button>
 
           <Button size="sm" variant="outline" onClick={() => wordInputRef.current?.click()}>
             <FileUp className="w-4 h-4 ml-1" /> استيراد Word
           </Button>
           <input ref={wordInputRef} type="file" accept=".docx" className="hidden" onChange={importWord} />
+          <Button size="sm" variant="outline" onClick={() => void exportRegister("word", true)}>نموذج Word فارغ</Button>
 
-          <Button size="sm" variant="outline" onClick={exportExcel} disabled={items.length === 0}>
+          <Button size="sm" variant="outline" onClick={() => void exportRegister("excel")} disabled={items.length === 0}>
             <FileDown className="w-4 h-4 ml-1" /> تصدير Excel
           </Button>
-          <Button size="sm" variant="outline" onClick={exportDocx} disabled={items.length === 0}>
+          <Button size="sm" variant="outline" onClick={() => void exportRegister("word")} disabled={items.length === 0}>
             <FileText className="w-4 h-4 ml-1" /> تصدير Word
           </Button>
           <Button size="sm" variant="outline" onClick={saveCurrentInventoryList} disabled={items.length === 0}>
@@ -1049,6 +978,7 @@ function InventoryTab({
           </Button>
         </div>
       </div>
+      <p className="text-sm text-muted-foreground">في النموذج الفارغ، اكتب صفًا لكل حركة وكرّر رقم الصفحة وبيانات المادة لكل حركة تخصها.</p>
 
       <section className="mb-4 space-y-4 rounded-xl border bg-card p-4">
         <h3 className="font-bold text-primary">صفحات سجل {category.label}</h3>
@@ -2327,6 +2257,62 @@ export default function SecretaryPage() {
   const member2 = state.member2Name || "";
 
   const [mainTab, setMainTab] = useState("inventory");
+  const [settings, setSettings] = useState<RegisterSettings>(emptyRegisterSettings);
+  const [selectedRegister, setSelectedRegister] = useState(INVENTORY_CATEGORIES[0].id);
+  const [savingRegisters, setSavingRegisters] = useState(true);
+  const registers = activeRegisters(settings);
+  const visibleRegister = registers.find(({ id }) => id === selectedRegister)?.id ?? registers[0]?.id ?? "";
+  const { toast } = useToast();
+
+  useEffect(() => {
+    let active = true;
+    setSavingRegisters(true);
+    void lanLoad(registerSettingsKey(userId), emptyRegisterSettings).then((saved) => {
+      if (active) { setSettings(saved); setSavingRegisters(false); }
+    });
+    return () => { active = false; };
+  }, [userId]);
+
+  async function updateRegisters(next: RegisterSettings, change?: { id: string; remove: boolean }) {
+    setSavingRegisters(true);
+    try {
+      await lanSyncSave(registerSettingsKey(userId), next);
+      setSettings(next);
+      if (change && user) {
+        if (change.remove) enqueueRegisterDeletion(user.id, change.id, 0);
+        else {
+          const pages = (await collectRegisterPages(user.id)).filter(({ category }) => category === change.id);
+          for (const page of pages) enqueueRegisterPages(user.id, [page], false);
+        }
+        await flushRegisterPages(user.id);
+        if (hasPendingRegisterPages(user.id)) toast({ title: "تغيير السجل بانتظار المزامنة مع المديرية" });
+      }
+    } catch {
+      toast({ title: "راجع تقارير المديرية وأعد إرسال السجلات الحالية بعد حفظ التغييرات", variant: "destructive" });
+    } finally {
+      setSavingRegisters(false);
+    }
+  }
+
+  function addRegister(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const label = String(new FormData(event.currentTarget).get("label") ?? "").trim().replace(/\s+/g, " ");
+    if (!label || [...INVENTORY_CATEGORIES, ...settings.custom].some((entry) => entry.label === label) ||
+      label === "سجل المكتبة" || label === "المكتبة") {
+      toast({ title: "اكتب اسم سجل جديدًا", variant: "destructive" });
+      return;
+    }
+    const id = "custom:" + label;
+    void updateRegisters({ ...settings, custom: [...settings.custom, { id, label, icon: "📁" }] });
+    setSelectedRegister(id);
+    event.currentTarget.reset();
+  }
+
+  function removeRegister() {
+    const entry = registers.find(({ id }) => id === visibleRegister);
+    if (!entry || !window.confirm("حذف سجل " + entry.label + " من السجلات النشطة وإخفاء مواده من عرض سجلات المدرسة بالمديرية؟")) return;
+    void updateRegisters({ ...settings, hidden: [...settings.hidden, entry.id] }, { id: entry.id, remove: true });
+  }
 
   return (
     <AppLayout>
@@ -2347,15 +2333,33 @@ export default function SecretaryPage() {
           </TabsList>
 
           <TabsContent value="inventory" className="mt-4">
-            <Tabs defaultValue={INVENTORY_CATEGORIES[0].id}>
+            <div className="mb-4 flex flex-wrap items-end gap-3">
+              <form className="flex items-end gap-2" onSubmit={addRegister}>
+                <label className="text-sm">اسم السجل الجديد<Input name="label" maxLength={60} required /></label>
+                <Button disabled={savingRegisters}>إضافة سجل</Button>
+              </form>
+              <Button variant="outline" disabled={savingRegisters || !visibleRegister} onClick={removeRegister}>حذف السجل المحدد</Button>
+              {settings.hidden.length > 0 && <details>
+                <summary className="cursor-pointer text-sm">السجلات المحذوفة</summary>
+                <ul className="mt-2 space-y-1">{[...INVENTORY_CATEGORIES, ...settings.custom]
+                  .filter(({ id }) => settings.hidden.includes(id)).map(({ id, label }) => <li key={id}>
+                    <Button size="sm" variant="outline" disabled={savingRegisters} onClick={() => {
+                      setSelectedRegister(id);
+                      void updateRegisters({ ...settings, hidden: settings.hidden.filter((entry) => entry !== id) }, { id, remove: false });
+                    }}>استعادة {label}</Button>
+                  </li>)}</ul>
+              </details>}
+            </div>
+            {!registers.length && <p>ما في سجلات نشطة. أضف سجلًا أو استعد سجلًا محذوفًا.</p>}
+            <Tabs value={visibleRegister} onValueChange={setSelectedRegister}>
               <TabsList className="flex flex-wrap h-auto gap-1">
-                {INVENTORY_CATEGORIES.map((c) => (
+                {registers.map((c) => (
                   <TabsTrigger key={c.id} value={c.id} className="text-xs">
                     {c.icon} {c.label}
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {INVENTORY_CATEGORIES.map((c) => (
+              {registers.map((c) => (
                 <TabsContent key={c.id} value={c.id} className="mt-4">
                   <InventoryTab
                     category={c}
@@ -2380,16 +2384,7 @@ export default function SecretaryPage() {
               key={user.id}
               userId={user.id}
               collectInventory={() => collectInventoryReport(user.id)}
-              collectRegisterPages={async () => {
-                const [materials, library] = await Promise.all([
-                  collectInventoryReport(user.id), lanLoad<LibraryEntry[]>(libraryStorageKey(user.id), []),
-                ]);
-                return [
-                  ...materials.map(({ category, page, name, unit, balance, existing }) => ({ category, page, name, unit, balance, existing })),
-                  ...library.map((entry) => ({ category: "library", page: entry.serial, name: entry.title, unit: "نسخة",
-                    balance: 1, existing: entry.outgoingNumber || entry.outgoingDate ? 0 : 1 })),
-                ];
-              }}
+              collectRegisterPages={() => collectRegisterPages(user.id)}
               collectSavedRegisters={() => collectSavedSchoolRegisters(user.id)}
             />}
           </TabsContent>
