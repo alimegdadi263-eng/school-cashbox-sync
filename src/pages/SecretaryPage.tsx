@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import AppLayout from "@/components/AppLayout";
 import { enqueueRegisterDeletion, enqueueRegisterPages, flushRegisterPages, hasPendingRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
 import { libraryStorageKey, type LibraryEntry } from "@/lib/libraryRegister";
-import { exportSchoolRegister, readSchoolRegisterRows, type SchoolStockMovement } from "@/lib/schoolRegisterFiles";
+import { exportSchoolRegister, isFormattedRegister, readSchoolRegisterRows, type SchoolStockMovement } from "@/lib/schoolRegisterFiles";
 import { lanLoad } from "@/hooks/useLanStorage";
 import LibraryRegister from "@/components/LibraryRegister";
 import { useSchoolIdentity } from "@/hooks/useSchoolIdentity";
@@ -31,7 +31,6 @@ import {
   FileUp,
   FileText,
   ClipboardList,
-  Package,
   Save,
   History,
   CalendarIcon,
@@ -518,7 +517,7 @@ function InventoryTab({
   };
 
   const [stockPage, setStockPage] = useState("");
-  const selectedStock = items.find((item) => item.id === stockPage);
+  const selectedStock = items.find((item) => item.id === stockPage) ?? items[0];
   const nextPage = Math.max(0, ...items.map((item) => item.pageNumber ?? item.serialNumber)) + 1;
 
   function shareRegisterPage(entry: RegisterPage) {
@@ -573,7 +572,7 @@ function InventoryTab({
     const shortage = Math.max(0, Math.round((actualBalance - existing) * 1000) / 1000);
     const surplus = Math.max(0, Math.round((existing - actualBalance) * 1000) / 1000);
     const movement = { id: generateId(), date, reference, party, direction, quantity, balance: actualBalance } satisfies SchoolStockMovement;
-    save(items.map((item) => item.id !== stockPage ? item : { ...item, actualBalance, existing, shortage, surplus,
+    save(items.map((item) => item.id !== selectedStock.id ? item : { ...item, actualBalance, existing, shortage, surplus,
       totalPrice: shortage * item.unitPrice,
       disposalQuantity: getInitialDisposalQuantity(existing, shortage, item.disposalQuantity),
       movements: [...(item.movements ?? []), movement],
@@ -752,7 +751,7 @@ function InventoryTab({
         pageNumber: item.pageNumber ?? item.serialNumber, itemName: item.itemName, unit: item.unit ?? "",
         actualBalance: item.actualBalance, existing: item.existing, unitPrice: item.unitPrice,
         movements: item.movements ?? [],
-      })), type);
+      })), type, { school: schoolName, directorate: directorateName, register: category.label });
     } catch {
       toast({ title: "تعذر تصدير السجل", variant: "destructive" });
     }
@@ -841,12 +840,16 @@ function InventoryTab({
         return String(raw);
       };
 
-      const allRows: string[][] = [];
-      const colCount = sheet.columnCount || 15;
-      sheet.eachRow((row) => {
-        const cells = Array.from({ length: colCount }, (_, index) => getCellText(row, index + 1));
-        if (cells.some(c => c)) allRows.push(cells);
-      });
+      const worksheetRows = (source: ExcelJS.Worksheet) => {
+        const rows: string[][] = [];
+        source.eachRow((row) => {
+          const cells = Array.from({ length: source.columnCount }, (_, index) => getCellText(row, index + 1));
+          if (cells.some(Boolean)) rows.push(cells);
+        });
+        return rows;
+      };
+      const firstSheet = worksheetRows(sheet);
+      const allRows = isFormattedRegister(firstSheet) ? workbook.worksheets.flatMap(worksheetRows) : firstSheet;
 
       if (allRows.length === 0) throw new Error("لم يتم العثور على بيانات");
 
@@ -945,8 +948,8 @@ function InventoryTab({
       <div className="flex flex-wrap gap-2 items-center justify-between">
         <h3 className="font-semibold flex items-center gap-2">
           <span>{category.icon}</span>
-          جرد {category.label}
-          <span className="text-muted-foreground text-sm">({items.length} عنصر)</span>
+          سجل {category.label}
+          <span className="text-muted-foreground text-sm">({items.length} صفحة)</span>
         </h3>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
@@ -991,150 +994,82 @@ function InventoryTab({
             <Button size="sm">حفظ صفحة المادة</Button>
           </form>
         </details>
-        {items.length > 0 && <label className="block text-sm">اختر صفحة السجل
-          <select className="mt-1 h-10 w-full rounded-md border bg-background px-2" value={selectedStock?.id ?? ""}
-            onChange={(event) => setStockPage(event.target.value)}>
-            <option value="">اختر المادة</option>
-            {items.map((item) => <option key={item.id} value={item.id}>{item.pageNumber ?? item.serialNumber} — {item.itemName}</option>)}
-          </select>
-        </label>}
-        {selectedStock && <div className="space-y-3">
-          <p className="font-semibold">صفحة {selectedStock.pageNumber ?? selectedStock.serialNumber} · {selectedStock.itemName} · الرصيد {selectedStock.actualBalance}</p>
-          <label className="block max-w-56 text-sm">الوحدة
-            <Input value={selectedStock.unit ?? ""} onChange={(event) => updateItem(selectedStock.id, "unit", event.target.value)} maxLength={60} />
-          </label>
-          <form key={selectedStock.id} onSubmit={addStockMovement} className="grid items-end gap-3 md:grid-cols-3">
-            <label className="text-sm">الحركة <select className="h-10 w-full rounded-md border bg-background px-2" name="direction">
-              <option value="receive">استلام</option><option value="issue">إخراج</option>
-            </select></label>
-            <label className="text-sm">التاريخ <Input name="date" type="date" defaultValue={format(new Date(), "yyyy-MM-dd")} required /></label>
-            <label className="text-sm">رقم مستند الإدخال أو الإخراج <Input name="reference" maxLength={150} required /></label>
-            <label className="text-sm">الجهة المسلّمة أو المستلمة <Input name="party" maxLength={250} required /></label>
-            <label className="text-sm">الكمية <Input name="quantity" type="number" min="0.001" max="1000000000" step="0.001" required /></label>
-            <Button size="sm">تسجيل الحركة</Button>
-          </form>
-          <div className="overflow-auto">
-            <table className="stock-register-table w-full text-sm">
-              <thead><tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم المستند</th><th rowSpan={2}>الجهة</th><th colSpan={3}>الكميات</th></tr>
-                <tr><th>مستلم</th><th>مصروف</th><th>رصيد</th></tr></thead>
-              <tbody>{selectedStock.movements?.map((move) => <tr key={move.id}>
-                <td>{move.date}</td><td>{move.reference}</td><td>{move.party}</td>
-                <td>{move.direction === "receive" ? move.quantity : ""}</td><td>{move.direction === "issue" ? move.quantity : ""}</td><td>{move.balance}</td>
-              </tr>)}</tbody>
-            </table>
-            {!selectedStock.movements?.length && <p className="mt-2 text-sm text-muted-foreground">لا توجد حركات مسجّلة لهذه الصفحة.</p>}
+        {!selectedStock && <p className="text-sm text-muted-foreground">ما في صفحات في هذا السجل. أضف صفحة مادة أو استورد ملفًا.</p>}
+        {selectedStock && <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)]">
+          <nav aria-label="صفحات المواد" className="max-h-64 space-y-1 overflow-auto rounded-lg border p-2 lg:max-h-[34rem]">
+            {[...items].sort((a, b) => (a.pageNumber ?? a.serialNumber) - (b.pageNumber ?? b.serialNumber))
+              .map((item) => <Button key={item.id} type="button" variant={selectedStock.id === item.id ? "secondary" : "ghost"}
+                aria-current={selectedStock.id === item.id ? "page" : undefined}
+                className="h-auto w-full justify-start gap-2 whitespace-normal py-2 text-start"
+                onClick={() => setStockPage(item.id)}>
+                <span className="shrink-0 tabular-nums">{item.pageNumber ?? item.serialNumber}</span>
+                <span className="min-w-0 break-words">{item.itemName}</span>
+              </Button>)}
+          </nav>
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-muted/40 p-4">
+              <div>
+                <p className="text-sm text-muted-foreground">صفحة {selectedStock.pageNumber ?? selectedStock.serialNumber}</p>
+                <h4 className="break-words text-lg font-bold">{selectedStock.itemName}</h4>
+              </div>
+              <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                <div><dt className="text-muted-foreground">الوحدة</dt><dd>{selectedStock.unit || "—"}</dd></div>
+                <div><dt className="text-muted-foreground">الرصيد</dt><dd>{selectedStock.actualBalance}</dd></div>
+                <div><dt className="text-muted-foreground">الموجود</dt><dd>{selectedStock.existing}</dd></div>
+              </dl>
+            </div>
+            <form key={selectedStock.id} onSubmit={addStockMovement} className="grid items-end gap-3 md:grid-cols-3">
+              <label className="text-sm">الحركة <select className="h-10 w-full rounded-md border bg-background px-2" name="direction">
+                <option value="receive">استلام</option><option value="issue">إخراج</option>
+              </select></label>
+              <label className="text-sm">التاريخ <Input name="date" type="date" defaultValue={format(new Date(), "yyyy-MM-dd")} required /></label>
+              <label className="text-sm">رقم مستند الإدخال أو الإخراج <Input name="reference" maxLength={150} required /></label>
+              <label className="text-sm">الجهة المسلّمة أو المستلمة <Input name="party" maxLength={250} required /></label>
+              <label className="text-sm">الكمية <Input name="quantity" type="number" min="0.001" max="1000000000" step="0.001" required /></label>
+              <Button size="sm">تسجيل الحركة</Button>
+            </form>
+            <div className="overflow-auto">
+              <table className="stock-register-table w-full text-sm">
+                <thead><tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم المستند</th><th rowSpan={2}>الجهة</th><th colSpan={3}>الكميات</th></tr>
+                  <tr><th>مستلم</th><th>مصروف</th><th>رصيد</th></tr></thead>
+                <tbody>{selectedStock.movements?.map((move) => <tr key={move.id}>
+                  <td>{move.date}</td><td>{move.reference}</td><td>{move.party}</td>
+                  <td>{move.direction === "receive" ? move.quantity : ""}</td><td>{move.direction === "issue" ? move.quantity : ""}</td><td>{move.balance}</td>
+                </tr>)}</tbody>
+              </table>
+              {!selectedStock.movements?.length && <p className="mt-2 text-sm text-muted-foreground">لا توجد حركات مسجّلة لهذه الصفحة.</p>}
+            </div>
+            <details key={selectedStock.id} className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">تعديل بيانات الصفحة والإتلاف</summary>
+              <div className="mt-3 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <label className="text-sm">اسم المادة<Input value={selectedStock.itemName}
+                  maxLength={250} onChange={(event) => updateItem(selectedStock.id, "itemName", event.target.value)} /></label>
+                <label className="text-sm">الوحدة<Input value={selectedStock.unit ?? ""}
+                  maxLength={60} onChange={(event) => updateItem(selectedStock.id, "unit", event.target.value)} /></label>
+                <label className="text-sm">الرصيد الفعلي<Input type="number" min={0} step="0.001"
+                  value={selectedStock.actualBalance} onChange={(event) => updateItem(selectedStock.id, "actualBalance", +event.target.value)} /></label>
+                <label className="text-sm">الموجود<Input type="number" min={0} step="0.001"
+                  value={selectedStock.existing} onChange={(event) => updateItem(selectedStock.id, "existing", +event.target.value)} /></label>
+                <label className="text-sm">السعر الإفرادي<Input type="number" min={0} step="0.001"
+                  value={selectedStock.unitPrice} onChange={(event) => updateItem(selectedStock.id, "unitPrice", +event.target.value)} /></label>
+                <label className="text-sm">كمية الإتلاف<Input type="number" min={0} max={selectedStock.existing} step="0.001"
+                  value={selectedStock.disposalQuantity} onChange={(event) => updateItem(selectedStock.id, "disposalQuantity", +event.target.value)} /></label>
+              </div>
+              <p className="my-3 text-sm text-muted-foreground">النقص {selectedStock.shortage} · الزيادة {selectedStock.surplus} · الإجمالي {selectedStock.totalPrice.toFixed(3)}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => shareRegisterPage({ category: category.id,
+                  page: selectedStock.pageNumber ?? selectedStock.serialNumber, name: selectedStock.itemName.trim(),
+                  unit: selectedStock.unit ?? "", balance: selectedStock.actualBalance, existing: selectedStock.existing })}
+                  disabled={!selectedStock.itemName.trim()}>مزامنة الصفحة مع المديرية</Button>
+                <Button size="sm" variant="outline" onClick={() => moveItemToDisposal(selectedStock)}>ترحيل للإتلاف</Button>
+                <Button size="sm" variant="destructive" onClick={() => {
+                  if (window.confirm("شطب صفحة " + selectedStock.itemName + " وحركاتها من سجل المدرسة؟")) removeItem(selectedStock.id);
+                }}>شطب الصفحة</Button>
+              </div>
+            </details>
           </div>
         </div>}
       </section>
-
-      {items.length > 0 ? (
-        <div className="border rounded-lg overflow-auto max-h-[600px]">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="min-w-[60px] text-center text-sm">رقم</TableHead>
-                <TableHead className="min-w-[220px] text-sm">اللوازم</TableHead>
-                <TableHead className="min-w-[110px] text-center text-sm">الرصيد الفعلي</TableHead>
-                <TableHead className="min-w-[100px] text-center text-sm">الموجود</TableHead>
-                <TableHead className="min-w-[80px] text-center text-sm">النقص</TableHead>
-                <TableHead className="min-w-[80px] text-center text-sm">الزيادة</TableHead>
-                <TableHead className="min-w-[200px] text-center text-sm">السعر الإفرادي</TableHead>
-                <TableHead className="min-w-[200px] text-center text-sm">السعر الإجمالي</TableHead>
-                <TableHead className="min-w-[120px] text-center text-sm">كمية الإتلاف</TableHead>
-                <TableHead className="min-w-[90px] text-center text-sm">إتلاف</TableHead>
-                <TableHead className="min-w-[50px]" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((item) => {
-                const unitSplit = splitToDinarFils(item.unitPrice);
-                const totalSplit = splitToDinarFils(item.totalPrice);
-                const allowedDisposalQuantity = getInitialDisposalQuantity(item.existing, item.shortage, item.disposalQuantity);
-                return (
-                  <TableRow key={item.id}>
-                    <TableCell className="text-center font-semibold text-base py-3">{item.serialNumber}</TableCell>
-                    <TableCell>
-                      <Input
-                        value={item.itemName}
-                        onChange={(e) => updateItem(item.id, "itemName", e.target.value)}
-                        className="h-11 min-w-[200px] text-base"
-                        placeholder="اسم المادة"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={item.actualBalance}
-                        onChange={(e) => updateItem(item.id, "actualBalance", Number(e.target.value))}
-                        className="h-11 text-center min-w-[90px] text-base"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={item.existing}
-                        onChange={(e) => updateItem(item.id, "existing", Number(e.target.value))}
-                        className="h-11 text-center min-w-[90px] text-base"
-                      />
-                    </TableCell>
-                    <TableCell className="text-center text-destructive font-bold text-base py-3">{item.shortage || ""}</TableCell>
-                    <TableCell className="text-center font-bold text-primary text-base py-3">{item.surplus || ""}</TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min={0}
-                        step={0.001}
-                        value={item.unitPrice}
-                        onChange={(e) => updateItem(item.id, "unitPrice", Number(e.target.value))}
-                        className="h-11 text-center min-w-[160px] text-base"
-                        placeholder="مثال: 12.500"
-                      />
-                      <p className="text-sm text-muted-foreground text-center mt-1 whitespace-nowrap">
-                        {item.unitPrice ? `${unitSplit.dinarText} دينار ${unitSplit.filsText} فلس` : "بالدينار.فلس"}
-                      </p>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <div className="font-bold text-base py-1">{item.totalPrice ? item.totalPrice.toFixed(3) : ""}</div>
-                      <p className="text-sm text-muted-foreground whitespace-nowrap">
-                        {item.totalPrice ? `${totalSplit.dinarText} دينار ${totalSplit.filsText} فلس` : "تلقائي"}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min={0}
-                        max={Math.max(0, item.existing)}
-                        value={allowedDisposalQuantity}
-                        onChange={(e) => updateItem(item.id, "disposalQuantity", Number(e.target.value))}
-                        className="h-11 text-center min-w-[90px] text-base"
-                      />
-                      <p className="text-sm text-muted-foreground text-center mt-1">متاح: {item.existing}</p>
-                    </TableCell>
-                    <TableCell>
-                      <Button size="sm" variant="outline" onClick={() => moveItemToDisposal(item)}>
-                        <ArrowRightLeft className="w-3.5 h-3.5 ml-1" />
-                        إتلاف
-                      </Button>
-                    </TableCell>
-                    <TableCell>
-                      <Button size="icon" variant="ghost" onClick={() => removeItem(item.id)} className="h-7 w-7 text-destructive">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <div className="text-center py-10 text-muted-foreground border rounded-lg">
-          <Package className="w-10 h-10 mx-auto mb-2 opacity-40" />
-          <p>لا توجد عناصر - أضف عنصراً أو استورد من Excel/Word</p>
-        </div>
-      )}
 
       {/* Import Mapping Dialog */}
       <ImportMappingDialog
@@ -1373,12 +1308,16 @@ function DisposalSection({
         return String(raw);
       };
 
-      const allRows: string[][] = [];
-      const colCount = sheet.columnCount || 15;
-      sheet.eachRow((row) => {
-        const cells = Array.from({ length: colCount }, (_, index) => getCellText(row, index + 1));
-        if (cells.some(c => c)) allRows.push(cells);
-      });
+      const worksheetRows = (source: ExcelJS.Worksheet) => {
+        const rows: string[][] = [];
+        source.eachRow((row) => {
+          const cells = Array.from({ length: source.columnCount }, (_, index) => getCellText(row, index + 1));
+          if (cells.some(Boolean)) rows.push(cells);
+        });
+        return rows;
+      };
+      const firstSheet = worksheetRows(sheet);
+      const allRows = isFormattedRegister(firstSheet) ? workbook.worksheets.flatMap(worksheetRows) : firstSheet;
 
       if (allRows.length === 0) throw new Error("لم يتم العثور على بيانات");
 

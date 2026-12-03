@@ -24,11 +24,11 @@ function wordRows(buffer: ArrayBuffer): string[][] {
   return [...doc.getElementsByTagNameNS(ns, "tr")].map((tr) => [...tr.getElementsByTagNameNS(ns, "tc")]
     .map((tc) => [...tc.getElementsByTagNameNS(ns, "t")].map((entry) => entry.textContent).join("")));
 }
-async function excelRows(blob: Blob) {
+async function excelWorkbook(blob: Blob) {
   const book = new ExcelJS.Workbook();
   const buffer = await read(blob);
   await book.xlsx.load(buffer);
-  return book.worksheets[0];
+  return book;
 }
 
 describe("exports", () => {
@@ -40,13 +40,23 @@ describe("exports", () => {
         { id: "2", date: "2026-12-02", reference: "002", party: "المدرسة", direction: "issue" as const, quantity: 2, balance: 5 },
       ],
     }];
+    const emptyPage = { ...pages[0], pageNumber: 23, itemName: "طاولة", movements: [] };
     for (const type of ["excel", "word"] as const) {
-      await exportSchoolRegister("سجل تجريبي", pages, type);
+      await exportSchoolRegister("سجل تجريبي", [emptyPage, ...pages], type);
       const blob = vi.mocked(saveAs).mock.lastCall![0] as Blob;
       const rows: string[][] = [];
-      if (type === "excel") (await excelRows(blob)).eachRow((row) => rows.push(Array.from({ length: 12 }, (_, i) => row.getCell(i + 1).text)));
-      else rows.push(...wordRows(await read(blob)));
-      expect(readSchoolRegisterRows(rows)).toEqual([{ ...pages[0], movements: pages[0].movements.map((move) => ({...move, id: expect.any(String)})) }]);
+      if (type === "excel") {
+        const workbook = await excelWorkbook(blob);
+        expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["صفحة 17", "صفحة 23"]);
+        for (const sheet of workbook.worksheets) sheet.eachRow((row) => rows.push(Array.from({ length: 12 }, (_, i) => row.getCell(i + 1).text)));
+      } else {
+        const buffer = await read(blob);
+        rows.push(...wordRows(buffer));
+        const xml = new PizZip(buffer).file("word/document.xml")!.asText();
+        expect(xml).toContain("<w:pageBreakBefore");
+        expect(xml).toContain("<w:tblHeader");
+      }
+      expect(readSchoolRegisterRows(rows)).toEqual([{ ...pages[0], movements: pages[0].movements.map((move) => ({...move, id: expect.any(String)})) }, emptyPage]);
     }
   });
 
@@ -58,7 +68,7 @@ describe("exports", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
       await exportMonthlySummaryExcel(state, 11);
-      const sheet = await excelRows(excel!);
+      const sheet = (await excelWorkbook(excel!)).worksheets[0];
       const cashRow = sheet.getRows(1, sheet.rowCount)!.find((row) => row.getCell(1).text === "الصندوق")!;
       expect([cashRow.getCell(2).value, cashRow.getCell(2).numFmt, cashRow.getCell(3).value]).toEqual([37, "000", 5]);
       await generateMonthlySummaryDocx(state, 11);
