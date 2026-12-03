@@ -3,12 +3,14 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 
-const duties = Object.keys(staffDuties) as Duty[];
-type Staff = { user_id: string; duty: Duty };
+const roles = { director: { title: "مدير التربية والتعليم", name: "الدكتور زياد الجراح" }, ...staffDuties };
+const duties = Object.keys(roles) as (Duty | "director")[];
+type Assignment = (typeof duties)[number];
+type Staff = { user_id: string; duty: Assignment };
 
-export default function DirectorateStaffAdmin({ code, accounts }: { code: string; accounts: { id: string; email: string }[] }) {
+export default function DirectorateStaffAdmin({ code, accounts, legacyDirectors = [] }: { code: string; accounts: { id: string; email: string }[]; legacyDirectors?: { id: string; email: string }[] }) {
   const [assigned, setAssigned] = useState<Staff[]>();
-  const [chosen, setChosen] = useState<Partial<Record<Duty, string>>>({});
+  const [chosen, setChosen] = useState<Partial<Record<Assignment, string>>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -22,14 +24,16 @@ export default function DirectorateStaffAdmin({ code, accounts }: { code: string
     return () => { active = false; };
   }, [code]);
 
-  async function save(event: FormEvent<HTMLFormElement>, duty: Duty) {
+  async function save(event: FormEvent<HTMLFormElement>, duty: Assignment) {
     event.preventDefault();
     if (busy || !assigned || chosen[duty] === undefined) return;
     const user = chosen[duty];
     setBusy(true);
     setNotice("");
     try {
-      const { error } = await supabase.rpc("manage_directorate_staff", {
+      const { error } = duty === "director"
+        ? await supabase.rpc("assign_education_director", { p_code: code, p_user: user || null })
+        : await supabase.rpc("manage_directorate_staff", {
         p_code: code, p_duty: duty, ...(user ? { p_user: user } : {}),
       });
       if (error) throw error;
@@ -51,11 +55,11 @@ export default function DirectorateStaffAdmin({ code, accounts }: { code: string
         const current = assigned.find((entry) => entry.duty === duty)?.user_id ?? "";
         const value = chosen[duty] ?? current;
         return <form key={duty} onSubmit={(event) => void save(event, duty)} className="space-y-2 rounded-lg border p-3">
-          <label className="block space-y-2"><span>{staffDuties[duty].title} — {staffDuties[duty].name}</span>
+          <label className="block space-y-2"><span>{roles[duty].title} — {roles[duty].name}</span>
             <select className="h-10 w-full rounded-md border border-input bg-background px-3" value={value} disabled={busy}
               onChange={(event) => setChosen((state) => ({ ...state, [duty]: event.target.value }))}>
               <option value="">بدون حساب مفعّل</option>
-              {accounts.filter((account) => !assigned.some((entry) => entry.duty !== duty && entry.user_id === account.id))
+              {(duty === "director" ? [...accounts, ...legacyDirectors] : accounts).filter((account) => !assigned.some((entry) => entry.duty !== duty && entry.user_id === account.id))
                 .map((account) => <option key={account.id} value={account.id}>{account.email}</option>)}
             </select>
           </label>

@@ -217,8 +217,33 @@ export type Database = {
         }
         Relationships: []
       }
+      education_circulars: {
+        Row: { id: string; title: string; created_at: string; body: string; directorate_code: string; author: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      education_circular_deliveries: {
+        Row: { circular_id: string; school_code: string; report_id: string; read_at: string | null }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      education_director_audit: {
+        Row: { id: number; directorate_code: string; actor: string; action: string; target: string; reason: string; created_at: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      school_material_needs: {
+        Row: { school_code: string; material: string; unit: string; needed: number; surplus: number; updated_at: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       directorate_staff: {
         Row: {
+          is_education_director: boolean
           directorate_code: string
           duty: string
           user_id: string
@@ -485,7 +510,21 @@ export type Database = {
       list_custom_approved_register_categories: { Args: { p_school: string }; Returns: string[] }
       compare_school_register_pages: { Args: { p_school: string; p_offset?: number }; Returns: Json }
       submit_school_register_pages: { Args: { p_id: string; p_snapshot: boolean; p_entries: Json }; Returns: undefined }
-      remove_approved_school_register_page: { Args: { p_school: string; p_category: string; p_page: number; p_source: string }; Returns: undefined }
+      edit_education_approved_material: { Args: {
+        p_school: string; p_category: string; p_page: number; p_expected: Json; p_name: string; p_unit: string;
+        p_balance: number; p_existing: number; p_reason: string
+      }; Returns: undefined }
+      assign_education_director: { Args: { p_code: string; p_user: string | null }; Returns: undefined }
+      education_school_overview: { Args: Record<PropertyKey, never>; Returns: {
+        code: string; name: string; last_sync: string | null; statistics: number; pending: number
+      }[] }
+      send_education_circular: { Args: { p_id: string; p_title: string; p_body: string; p_schools?: string[] }; Returns: undefined }
+      read_education_circular: { Args: { p_report: string }; Returns: string }
+      save_school_material_need: { Args: { p_material: string; p_unit: string; p_needed: number; p_surplus: number }; Returns: undefined }
+      education_material_statistics: { Args: { p_search: string }; Returns: {
+        school: string; name: string; material: string; unit: string; existing: number | null; needed: number | null; surplus: number | null
+      }[] }
+      remove_approved_school_register_page: { Args: { p_school: string; p_category: string; p_page: number; p_source: string; p_reason?: string }; Returns: undefined }
       reject_school_register_pages: { Args: { p_id: string; p_reason: string }; Returns: undefined }
       approve_school_register_pages: { Args: { p_id: string }; Returns: undefined }
       save_directorate_employee_receipt: { Args: { p_id: string; p_details: Json; p_entries: Json }; Returns: undefined }
@@ -517,6 +556,7 @@ export type Database = {
         Args: {
           p_delete: boolean
           p_expected_name: string
+          p_reason?: string
           p_expected_page: number
           p_expected_unit: string
           p_id: string
@@ -541,6 +581,7 @@ export type Database = {
           p_date?: string
           p_delete: boolean
           p_expected: string
+          p_reason?: string
           p_id: string
           p_party?: string
           p_quantity?: number

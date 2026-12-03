@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
+import SchoolMaterialNeeds from "@/components/SchoolMaterialNeeds";
 import SchoolRegisterMatching, { PagesTable, registerLabel, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
 import type { RegisterPage } from "@/lib/schoolRegisterPages";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
@@ -38,12 +39,14 @@ type Props = {
   userId: string;
   directorate?: boolean;
   staffDuty?: Duty;
+  initialSchool?: string;
+  isEducationDirector?: boolean;
   collectInventory?: () => Promise<InventoryLine[]>;
   collectRegisterPages?: () => Promise<RegisterPage[]>;
   collectSavedRegisters?: () => Promise<SavedSchoolRegister[]>;
 };
 
-export default function InventoryExchange({ userId, directorate = false, staffDuty, collectInventory, collectSavedRegisters, collectRegisterPages }: Props) {
+export default function InventoryExchange({ userId, directorate = false, staffDuty, initialSchool, isEducationDirector, collectInventory, collectSavedRegisters, collectRegisterPages }: Props) {
   const [schools, setSchools] = useState<InventorySchool[]>([]);
   const [school, setSchool] = useState("");
   const [schoolSearch, setSchoolSearch] = useState("");
@@ -75,7 +78,7 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
       }
       if (!directorate && member?.school_code) localStorage.setItem(accessKey, member.school_code);
       setSchools(available);
-      setSchool(available[0]?.code ?? "");
+      setSchool(available.find(({ code }) => code === initialSchool)?.code ?? available[0]?.code ?? "");
       setAccess("ready");
     }).catch((error: unknown) => {
       if (!active) return;
@@ -90,7 +93,7 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
       setAccess((current) => current === "ready" ? current : "error");
     });
     return () => { active = false; };
-  }, [userId, directorate, staffDuty, reload]);
+  }, [userId, directorate, staffDuty, reload, initialSchool]);
 
   useEffect(() => {
     if (!staffDuty) return;
@@ -112,7 +115,7 @@ export default function InventoryExchange({ userId, directorate = false, staffDu
 
   const schoolName = schools.find((entry) => entry.code === school)?.name ?? school;
   const schoolReports = <SchoolReports key={userId + "/" + school}
-    userId={userId} school={school} schoolName={schoolName} directorate={directorate} staffDuty={staffDuty} collectInventory={collectInventory} collectSavedRegisters={collectSavedRegisters} collectRegisterPages={collectRegisterPages} />;
+    userId={userId} school={school} schoolName={schoolName} directorate={directorate} staffDuty={staffDuty} isEducationDirector={isEducationDirector} collectInventory={collectInventory} collectSavedRegisters={collectSavedRegisters} collectRegisterPages={collectRegisterPages} />;
 
   if (!directorate) return <section dir="rtl">{schoolReports}</section>;
 
@@ -248,7 +251,37 @@ function PrintableInventory({ items, schoolName }: { items: InventoryLine[]; sch
   });
 }
 
-function SchoolReports({ userId, school, schoolName, directorate, staffDuty, collectInventory, collectSavedRegisters, collectRegisterPages }: Props & { school: string; schoolName: string }) {
+function CircularReadStatus({ report, school }: { report: string; school: string }) {
+  const [delivery, setDelivery] = useState<{ read_at: string | null }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => supabase.from("education_circular_deliveries").select("read_at")
+      .eq("school_code", school).eq("report_id", report).maybeSingle())
+      .then(({ data }) => { if (active && data) setDelivery(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [report, school]);
+  async function confirm() {
+    setBusy(true);
+    setError(false);
+    try {
+      const { data, error: failure } = await supabase.rpc("read_education_circular", { p_report: report });
+      if (failure || !data) throw failure;
+      setDelivery({ read_at: data });
+    } catch { setError(true); }
+    finally { setBusy(false); }
+  }
+  if (!delivery) return null;
+  return <div className="flex flex-wrap items-center gap-2 text-sm">
+    <span>تعميم مدير التربية</span>
+    {delivery.read_at ? <span>تم تأكيد القراءة</span> :
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void confirm()}>تأكيد القراءة</Button>}
+    {error && <span role="alert">تعذر تسجيل القراءة.</span>}
+  </div>;
+}
+
+function SchoolReports({ userId, school, schoolName, directorate, staffDuty, isEducationDirector, collectInventory, collectSavedRegisters, collectRegisterPages }: Props & { school: string; schoolName: string }) {
   const canSend = staffDuty !== "records";
   const [view, setView] = useState<"inventory" | "messages" | "history" | "library" | "matching" | "incoming">("inventory");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -548,7 +581,8 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
     </section>
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
     {staffDuty && (view === "matching" || view === "incoming") &&
-      <SchoolRegisterMatching key={school + "/" + view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} />}
+      <SchoolRegisterMatching key={school + "/" + view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} isEducationDirector={isEducationDirector} />}
+    {!directorate && school && <SchoolMaterialNeeds school={school} />}
     {!directorate && collectRegisterPages && <SchoolRegisterSender userId={userId} collect={collectRegisterPages} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
     {(!directorate || (staffDuty && view === "inventory")) && <SchoolSupplies key={school + "/" + revision} school={school} compare={!!staffDuty} />}
@@ -617,6 +651,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, col
             <time dateTime={report.created_at} className="text-sm text-muted-foreground">{dateFormat.format(new Date(report.created_at))}</time>
           </div>
           {related && <p className="text-sm text-muted-foreground">بخصوص {kinds[related.kind]} بتاريخ {dateFormat.format(new Date(related.created_at))}</p>}
+          {!directorate && report.kind === "directorate_message" && <CircularReadStatus report={report.id} school={school} />}
           {report.note && <p className="whitespace-pre-wrap break-words">{report.note}</p>}
           {(report.kind === "inventory" || report.kind === "school_register") && <details><summary className="cursor-pointer">عرض أصناف هذا التقرير</summary>
             <InventoryTable items={report.items as InventoryLine[]} />

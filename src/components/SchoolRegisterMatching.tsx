@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueRegisterPages, flushRegisterPages, hasPendingRegisterPages, type RegisterPage } from "@/lib/schoolRegisterPages";
@@ -98,13 +99,15 @@ export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: 
   </table></div>;
 }
 
-export default function SchoolRegisterMatching({ school, name, view }: { school: string; name: string; view: "incoming" | "approved" }) {
+export default function SchoolRegisterMatching({ school, name, view, isEducationDirector = false }: { school: string; name: string; view: "incoming" | "approved"; isEducationDirector?: boolean }) {
   const [comparison, setComparison] = useState<Comparison>();
   const [comparisonOffset, setComparisonOffset] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [comparisonError, setComparisonError] = useState(false);
   const [pending, setPending] = useState<{ id: string; snapshot: boolean; entries: RegisterPage[]; created_at: string }[]>([]);
   const [rows, setRows] = useState<ApprovedPage[]>([]);
+  const [editing, setEditing] = useState("");
+  const [saving, setSaving] = useState(false);
   const [removal, setRemoval] = useState<{ key: string; busy: boolean }>();
   const [customCategories, setCustomCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("");
@@ -165,14 +168,39 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
     }
   }
 
+  async function editMaterial(event: FormEvent<HTMLFormElement>, original: ApprovedPage) {
+    event.preventDefault();
+    if (saving) return;
+    const values = new FormData(event.currentTarget);
+    const { sourceId: _sourceId, ...expected } = original;
+    setSaving(true);
+    setStatus("");
+    try {
+      const { error } = await supabase.rpc("edit_education_approved_material", {
+        p_school: school, p_category: expected.category, p_page: expected.page, p_expected: expected,
+        p_name: String(values.get("name")).trim(), p_unit: String(values.get("unit")).trim(),
+        p_balance: Number(values.get("balance")), p_existing: Number(values.get("existing")),
+        p_reason: String(values.get("reason")).trim(),
+      });
+      if (error) throw error;
+      setEditing("");
+      setComparison(undefined);
+      setStatus("تم تعديل نسخة المديرية وحفظ السبب.");
+      setRevision((value) => value + 1);
+    } catch { setStatus("تعذر تعديل المادة. حدّث السجل إذا تغيّرت الصفحة."); }
+    finally { setSaving(false); }
+  }
+
   async function remove(row: ApprovedPage) {
     if (removal?.busy) return;
+    const explanation = isEducationDirector ? window.prompt("سبب حذف الصفحة من سجل المديرية")?.trim() : undefined;
+    if (isEducationDirector && !explanation) return;
     const key = row.category + "/" + row.page;
     setRemoval({ key, busy: true });
     setStatus("");
     try {
       const { error } = await supabase.rpc("remove_approved_school_register_page", {
-        p_school: school, p_category: row.category, p_page: row.page, p_source: row.sourceId,
+        p_school: school, p_category: row.category, p_page: row.page, p_source: row.sourceId, ...(explanation ? { p_reason: explanation } : {}),
       });
       if (error) throw error;
       setComparison(undefined);
@@ -270,8 +298,24 @@ export default function SchoolRegisterMatching({ school, name, view }: { school:
     </label>
     {!loading && (rows.length ? <PagesTable rows={rows} actions={(row) => {
       const key = row.category + "/" + row.page;
-      if (removal?.key !== key) return <Button type="button" size="sm" variant="outline" disabled={removal?.busy}
-        onClick={() => setRemoval({ key, busy: false })}>حذف</Button>;
+      if (editing === key) {
+        const original = rows.find((entry) => entry.category === row.category && entry.page === row.page);
+        if (original) return <form className="min-w-48 space-y-2" onSubmit={(event) => void editMaterial(event, original)}>
+          <label className="block text-sm">اسم المادة<Input name="name" defaultValue={row.name} maxLength={250} required /></label>
+          <label className="block text-sm">الوحدة<Input name="unit" defaultValue={row.unit} maxLength={60} /></label>
+          <label className="block text-sm">الرصيد<Input name="balance" type="number" min={0} max={1000000000} step="any" defaultValue={row.balance} required /></label>
+          <label className="block text-sm">الموجود<Input name="existing" type="number" min={0} max={1000000000} step="any" defaultValue={row.existing} required /></label>
+          <label className="block text-sm">سبب التعديل<Input name="reason" maxLength={500} required /></label>
+          <div className="flex gap-1"><Button size="sm" disabled={saving}>حفظ</Button>
+            <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setEditing("")}>إلغاء</Button></div>
+        </form>;
+      }
+      if (removal?.key !== key) return <div className="flex flex-wrap gap-1">
+        {isEducationDirector && <Button type="button" size="sm" variant="outline" disabled={saving || removal?.busy}
+          onClick={() => { setRemoval(undefined); setEditing(key); }}>تعديل</Button>}
+        <Button type="button" size="sm" variant="outline" disabled={saving || removal?.busy}
+          onClick={() => { setEditing(""); setRemoval({ key, busy: false }); }}>حذف</Button>
+      </div>;
       return <div className="space-y-1 text-sm">
         <p>حذف {row.name} من سجل المديرية؟</p>
         <div className="flex flex-wrap gap-1">

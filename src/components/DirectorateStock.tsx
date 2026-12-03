@@ -74,7 +74,7 @@ async function loadMovements(materialId: string, disposalOnly: boolean) {
   }
 }
 
-export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Material["desk"] }) {
+export default function DirectorateStock({ duty, desk, isEducationDirector = false }: { duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean }) {
   const [register, setRegister] = useState<Register>("furniture");
   const [materials, setMaterials] = useState<Material[]>([]);
   const [materialId, setMaterialId] = useState("");
@@ -279,7 +279,7 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
             onClick={() => setPageAction("delete")}>حذف الصفحة</Button>
           {movements && movements.length > 0 && <span className="self-center text-xs text-muted-foreground">حذف الصفحة متاح للصفحات الخالية.</span>}
         </div>
-        {pageAction && <MaterialPageForm key={material.id + pageAction} material={material} remove={pageAction === "delete"}
+        {pageAction && <MaterialPageForm key={material.id + pageAction} material={material} remove={pageAction === "delete"} requireReason={isEducationDirector}
           onCancel={() => setPageAction(undefined)} onSaved={() => { setNotice(pageAction === "delete" ? "تم حذف الصفحة." : "تم تعديل بيانات الصفحة."); refresh(); }} />}
         <MovementForm key={material.id} {...{ material, options, busy, postMovement }} />
         {desk === "custody" && register !== "licenses" && movements && <MovementForm key={material.id + "/disposal"}
@@ -287,7 +287,7 @@ export default function DirectorateStock({ duty, desk }: { duty: Duty; desk: Mat
       </>}
       {documentRow && <CustodyTransferDocument key={documentRow.id} row={documentRow} onCancel={() => setDocumentRow(undefined)}
         onSaved={() => { setNotice("تم حفظ رقم مستند العهدة."); refresh(); }} />}
-      {correctedRow && correction && <MovementCorrection key={correction.id + String(correction.remove)} row={correctedRow}
+      {correctedRow && correction && <MovementCorrection key={correction.id + String(correction.remove)} row={correctedRow} requireReason={isEducationDirector}
         material={materials.find((item) => item.id === correctedRow.material_id)} remove={correction.remove}
         onCancel={() => setCorrection(undefined)} onSaved={() => { setNotice(correction.remove ? "تم حذف الحركة وتحديث الرصيد." : "تم تعديل الحركة وتحديث الرصيد."); refresh(); }} />}
       {!movements ? <p role="status">{loadError ? "البيانات غير متاحة." : "جارٍ تحميل الحركات…"}</p> :
@@ -341,8 +341,8 @@ function CustodyTransferDocument({ row, onCancel, onSaved }: {
   </form>;
 }
 
-function MaterialPageForm({ material, remove, onCancel, onSaved }: {
-  material: Material; remove: boolean; onCancel: () => void; onSaved: () => void;
+function MaterialPageForm({ material, remove, requireReason, onCancel, onSaved }: {
+  material: Material; remove: boolean; requireReason: boolean; onCancel: () => void; onSaved: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -356,6 +356,7 @@ function MaterialPageForm({ material, remove, onCancel, onSaved }: {
       const { error: failure } = await supabase.rpc("change_directorate_material_page", {
         p_id: material.id, p_expected_page: material.page_no, p_expected_name: material.name,
         p_expected_unit: material.unit, p_delete: remove,
+        ...(requireReason ? { p_reason: String(fields.get("reason")).trim() } : {}),
         ...(!remove ? { p_page: Number(fields.get("page")), p_name: String(fields.get("name")), p_unit: String(fields.get("unit")) } : {}),
       });
       if (failure) {
@@ -376,14 +377,15 @@ function MaterialPageForm({ material, remove, onCancel, onSaved }: {
         <Field label="اسم المادة"><Input name="name" maxLength={250} defaultValue={material.name} required /></Field>
         <Field label="الوحدة"><Input name="unit" maxLength={60} defaultValue={material.unit} required /></Field>
       </fieldset>}
+    {requireReason && <Field label="سبب التغيير"><Input name="reason" maxLength={500} required /></Field>}
     <div className="flex gap-2"><Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الصفحة" : "حفظ بيانات الصفحة"}</Button>
       <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>إلغاء</Button></div>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
 
-function MovementCorrection({ row, material, remove, onCancel, onSaved }: {
-  row: Movement; material: Material | undefined; remove: boolean; onCancel: () => void; onSaved: () => void;
+function MovementCorrection({ row, material, remove, requireReason, onCancel, onSaved }: {
+  row: Movement; material: Material | undefined; remove: boolean; requireReason: boolean; onCancel: () => void; onSaved: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -397,6 +399,7 @@ function MovementCorrection({ row, material, remove, onCancel, onSaved }: {
     try {
       const result = await supabase.rpc("correct_directorate_movement", {
         p_id: row.id, p_expected: row.revision_at ?? row.recorded_at, p_delete: remove,
+        ...(requireReason ? { p_reason: String(values.get("reason")).trim() } : {}),
         ...(!remove ? {
           p_date: String(values.get("date")), p_reference: String(values.get("reference")),
           p_party: String(values.get("party") ?? row.party),
@@ -431,6 +434,7 @@ function MovementCorrection({ row, material, remove, onCancel, onSaved }: {
           <Field label="اسم الموقّع"><Input name="signature" defaultValue={row.signed_by ?? ""} maxLength={150} /></Field>
         </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={1000000000} defaultValue={row.quantity} required /></Field>}
       </fieldset>}
+      {requireReason && <Field label="سبب التغيير"><Input name="reason" maxLength={500} required /></Field>}
       {remove && <p>سيُحذف القيد من السجل ويُعاد احتساب الرصيد. إذا كان القيد تحويلًا، يُحذف القيد المقابل أيضًا.</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الحركة" : "حفظ التعديل"}</Button>

@@ -153,7 +153,9 @@ export default function InventoryAdmin() {
     </div>
     <SchoolBatchProvisioning directory={directory} />
     <DirectorateStaffAdmin code={directorate} accounts={registry.accounts.filter((account) =>
-      !account.school && !registry.members.some((member) => member.user_id === account.id))} />
+      !account.school && !registry.members.some((member) => member.user_id === account.id))}
+      legacyDirectors={registry.accounts.filter((account) => !account.school && registry.members.some((member) =>
+        member.user_id === account.id && member.directorate_code === directorate))} />
     <h3 className="font-semibold">المدارس الظاهرة للمديرية</h3>
     {schools.length ? <ul className="divide-y rounded-md border">
       {schools.map((school) => {

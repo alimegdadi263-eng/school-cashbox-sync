@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import EmployeeCustodyReceipts from "@/components/EmployeeCustodyReceipts";
+import EducationDirector from "@/components/EducationDirector";
 import DirectorateStock from "@/components/DirectorateStock";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -15,18 +16,24 @@ import "./index.css";
 
 function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
+  const [isEducationDirector, setIsEducationDirector] = useState(false);
+  const [selectedSchool, setSelectedSchool] = useState("");
   const [receiptView, setReceiptView] = useState(false);
-  const [view, setView] = useState<"custody" | "supplies" | "schools">("custody");
+  const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve(supabase.from("directorate_staff").select("duty").eq("user_id", userId).maybeSingle())
+    void Promise.resolve(supabase.from("directorate_staff").select("duty,is_education_director").eq("user_id", userId).maybeSingle())
       .then(({ data, error }) => {
         if (!active) return;
         if (error && !["PGRST205", "42P01"].includes(error.code)) setFailed(true);
-        else setDuty(data?.duty ?? null);
+        else {
+          setDuty(data?.duty ?? null);
+          setIsEducationDirector(!!data?.is_education_director);
+          if (data?.is_education_director) setView("dashboard");
+        }
       }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [userId, revision]);
@@ -41,20 +48,22 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
   return <div className="space-y-5">
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
-      <div><p className="text-sm font-semibold text-[#395c4a]">{staffDuties[duty].title}</p>
-        <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{staffDuties[duty].name}</h2></div>
+      <div><p className="text-sm font-semibold text-[#395c4a]">{isEducationDirector ? "مدير التربية والتعليم" : staffDuties[duty].title}</p>
+        <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{isEducationDirector ? "الدكتور زياد الجراح" : staffDuties[duty].name}</h2></div>
       {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
+        {isEducationDirector && <Button variant={view === "dashboard" ? "default" : "outline"} onClick={() => setView("dashboard")}>لوحة المتابعة</Button>}
         {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"]] as const).map(([key, label]) =>
           <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}
       </nav>}
     </section>
-    {duty === "head" && <AnnualInventoryArchive directorate />}
+    {duty === "head" && activeView !== "dashboard" && <AnnualInventoryArchive directorate />}
+    {activeView === "dashboard" && <EducationDirector openSchool={(code) => { setSelectedSchool(code); setView("schools"); }} />}
     {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
       <Button variant={!receiptView ? "default" : "outline"} aria-pressed={!receiptView} onClick={() => setReceiptView(false)}>سجلات العهدة</Button>
       <Button variant={receiptView ? "default" : "outline"} aria-pressed={receiptView} onClick={() => setReceiptView(true)}>كشوف عهدة الموظفين</Button>
     </nav>}
-    {activeView === "custody" && receiptView ? <EmployeeCustodyReceipts /> : activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty}/> :
-      <DirectorateStock key={activeView} duty={duty} desk={activeView}/>}
+    {activeView === "custody" && receiptView ? <EmployeeCustodyReceipts /> : activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty} initialSchool={selectedSchool} isEducationDirector={isEducationDirector} /> :
+      (activeView === "custody" || activeView === "supplies") && <DirectorateStock key={activeView} duty={duty} desk={activeView} isEducationDirector={isEducationDirector} />}
   </div>;
 }
 
