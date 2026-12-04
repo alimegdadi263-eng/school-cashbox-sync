@@ -7,6 +7,7 @@ import InventoryExchange from "@/components/InventoryExchange";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import EmployeeCustodyReceipts from "@/components/EmployeeCustodyReceipts";
 import EducationDirector from "@/components/EducationDirector";
+import DirectorateDocumentSearch, { type DocumentMatch } from "@/components/DirectorateDocumentSearch";
 import DirectorateStock from "@/components/DirectorateStock";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
   const [isEducationDirector, setIsEducationDirector] = useState(false);
   const [selectedSchool, setSelectedSchool] = useState("");
+  const [selectedDocument, setSelectedDocument] = useState<DocumentMatch>();
   const [receiptView, setReceiptView] = useState(false);
   const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard">("custody");
   const [failed, setFailed] = useState(false);
@@ -53,9 +55,14 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
       {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
         {isEducationDirector && <Button variant={view === "dashboard" ? "default" : "outline"} onClick={() => setView("dashboard")}>لوحة المتابعة</Button>}
         {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"]] as const).map(([key, label]) =>
-          <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}
+          <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => { setSelectedDocument(undefined); setView(key); }}>{label}</Button>)}
       </nav>}
     </section>
+    {duty !== "records" && <DirectorateDocumentSearch openDocument={(match) => {
+      setSelectedDocument(match);
+      setReceiptView(false);
+      if (duty === "head") setView(match.desk === "custody" ? "custody" : "supplies");
+    }} />}
     {duty === "head" && activeView !== "dashboard" && <AnnualInventoryArchive directorate />}
     {activeView === "dashboard" && <EducationDirector openSchool={(code) => { setSelectedSchool(code); setView("schools"); }} />}
     {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
@@ -63,7 +70,8 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
       <Button variant={receiptView ? "default" : "outline"} aria-pressed={receiptView} onClick={() => setReceiptView(true)}>كشوف عهدة الموظفين</Button>
     </nav>}
     {activeView === "custody" && receiptView ? <EmployeeCustodyReceipts /> : activeView === "schools" ? <InventoryExchange userId={userId} directorate staffDuty={duty} initialSchool={selectedSchool} isEducationDirector={isEducationDirector} /> :
-      (activeView === "custody" || activeView === "supplies") && <DirectorateStock key={activeView} duty={duty} desk={activeView} isEducationDirector={isEducationDirector} />}
+      (activeView === "custody" || activeView === "supplies") && <DirectorateStock key={activeView + "/" + (selectedDocument?.id ?? "")} duty={duty} desk={activeView}
+        isEducationDirector={isEducationDirector} initialDocument={selectedDocument?.desk === activeView ? selectedDocument : undefined} />}
   </div>;
 }
 

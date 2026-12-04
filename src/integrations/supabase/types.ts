@@ -515,6 +515,11 @@ export type Database = {
         p_balance: number; p_existing: number; p_reason: string
       }; Returns: undefined }
       assign_education_director: { Args: { p_code: string; p_user: string | null }; Returns: undefined }
+      search_directorate_documents: { Args: { p_reference: string; p_offset?: number }; Returns: {
+        id: string; material_id: string; desk: "custody" | "supplies"; register: Tables<"directorate_materials">["register"];
+        page_no: number; material_name: string; unit: string; direction: string; reference: string; party: string;
+        posted_on: string; quantity: number; related_reference: string | null; related_pending: boolean
+      }[] }
       education_school_overview: { Args: Record<PropertyKey, never>; Returns: {
         code: string; name: string; last_sync: string | null; statistics: number; pending: number
       }[] }

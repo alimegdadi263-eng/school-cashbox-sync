@@ -24,6 +24,7 @@ const filters = {
   pending: { label: "لها مواد بانتظار الاعتماد", matches: (school: School) => school.pending > 0 },
 };
 type Filter = keyof typeof filters;
+const chartColors = { started: "#24654f", waiting: "#9a6619", statistics: "#286b86", pending: "#745281" };
 
 function MaterialsTable({ rows }: { rows: Statistic[] }) {
   return <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
@@ -171,14 +172,23 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
     </nav>
     {message && <p role="alert">{message}</p>}
     {tab === "schools" && (schools ? <>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-        {(Object.keys(filters) as Filter[]).map((value) => <button type="button" key={value}
-          aria-pressed={filter === value} onClick={() => setFilter(value)}
-          className={"rounded-lg border p-3 text-start " + (filter === value ? "border-[#2d6651] bg-[#e7f2ea]" : "bg-white")}>
-          <span className="block text-sm">{filters[value].label}</span>
-          <span className="block text-2xl font-bold tabular-nums">{schools.filter(filters[value].matches).length}</span>
-        </button>)}
-      </div>
+      <Button variant={filter === "all" ? "default" : "outline"} aria-pressed={filter === "all"}
+        onClick={() => setFilter("all")}>جميع المدارس · {schools.length}</Button>
+      <figure aria-label="مخطط متابعة المدارس" className="space-y-4 rounded-xl border bg-[#f5f8f5] p-4">
+        <figcaption className="font-bold">متابعة المدارس بالأرقام</figcaption>
+        {(Object.keys(chartColors) as (keyof typeof chartColors)[]).map((value) => {
+          const count = schools.filter(filters[value].matches).length;
+          const percent = schools.length ? (count / schools.length) * 100 : 0;
+          return <button key={value} type="button" onClick={() => setFilter(value)}
+            aria-pressed={filter === value} className="block w-full space-y-1 rounded p-1 text-start focus-visible:outline focus-visible:outline-2">
+            <span className="flex justify-between gap-2 text-sm"><span>{filters[value].label}</span>
+              <span className="shrink-0 font-semibold tabular-nums">{count} من {schools.length}</span></span>
+            <span className="block h-3 overflow-hidden rounded-full bg-[#dce8e0]" aria-hidden="true">
+              <span className="block h-full rounded-full" style={{ width: percent + "%", backgroundColor: chartColors[value] }} />
+            </span>
+          </button>;
+        })}
+      </figure>
       <label className="block max-w-sm text-sm">البحث عن مدرسة<Input value={lookup} onChange={(event) => setLookup(event.target.value)} /></label>
       <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
         <thead><tr>{["المدرسة","آخر مزامنة","إحصائيات الجرد","بانتظار الاعتماد","المطابقة","الإجراءات"].map((label) => <th key={label}>{label}</th>)}</tr></thead>

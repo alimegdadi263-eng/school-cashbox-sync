@@ -74,10 +74,12 @@ async function loadMovements(materialId: string, disposalOnly: boolean) {
   }
 }
 
-export default function DirectorateStock({ duty, desk, isEducationDirector = false }: { duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean }) {
-  const [register, setRegister] = useState<Register>("furniture");
+export default function DirectorateStock({ duty, desk, isEducationDirector = false, initialDocument }: {
+  duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean; initialDocument?: { register: string; material_id: string; reference: string };
+}) {
+  const [register, setRegister] = useState<Register>(initialDocument?.register ?? "furniture");
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [materialId, setMaterialId] = useState("");
+  const [materialId, setMaterialId] = useState(initialDocument?.material_id ?? "");
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [options, setOptions] = useState<Options>({ schools: [], custody: [] });
   const [disposals, setDisposals] = useState(false);
@@ -271,6 +273,7 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
         </div>
         <Button variant="outline" disabled={!movements || !!loadError} onClick={() => setPrint(true)}><Printer size={16} className="me-2"/> طباعة</Button>
       </div>
+      {material && material.id === initialDocument?.material_id && <p className="text-sm">نتيجة البحث عن المستند <bdi>{initialDocument.reference}</bdi></p>}
       {material && movements && <p className="font-semibold">الرصيد الحالي {(balance ?? 0) / 1000} {material.unit}</p>}
       {material && canWrite && !disposals && <>
         <div className="flex flex-wrap gap-2">
