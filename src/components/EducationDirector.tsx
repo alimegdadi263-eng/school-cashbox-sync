@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import WithdrawMessageButton from "@/components/WithdrawMessageButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -229,6 +230,13 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
         value={selectedCircular} onChange={(event) => setSelectedCircular(event.target.value)}>
         <option value="">اختر تعميمًا</option>{circulars.map((entry) => <option key={entry.id} value={entry.id}>{entry.title} · {dateLabel(entry.created_at)}</option>)}
       </select></label>
+      {circulars.some((entry) => entry.id === selectedCircular) && <WithdrawMessageButton key={selectedCircular} id={selectedCircular} circular
+        onWithdrawn={() => {
+          setCirculars((current) => current.filter((entry) => entry.id !== selectedCircular));
+          setSelectedCircular("");
+          setDeliveries([]);
+          setRevision((value) => value + 1);
+        }} />}
       {!!deliveries.length && <><p className="text-sm">أكدت القراءة {deliveries.filter((entry) => !!entry.read_at).length} من {deliveries.length} مدرسة</p>
         <ul className="grid gap-2 sm:grid-cols-2">{deliveries.map((entry) => <li key={entry.school_code} className="rounded border p-2 text-sm">
           {schools?.find((school) => school.code === entry.school_code)?.name ?? entry.school_code} · {entry.read_at ? dateLabel(entry.read_at) : "بانتظار تأكيد القراءة"}

@@ -290,6 +290,7 @@ export type Database = {
       }
       inventory_reports: {
         Row: {
+          is_education_circular: boolean
           created_at: string
           id: string
           items: NonNullable<Json>
@@ -515,6 +516,8 @@ export type Database = {
         p_balance: number; p_existing: number; p_reason: string
       }; Returns: undefined }
       assign_education_director: { Args: { p_code: string; p_user: string | null }; Returns: undefined }
+      withdraw_education_circular: { Args: { p_id: string }; Returns: undefined }
+      withdraw_inventory_message: { Args: { p_id: string }; Returns: undefined }
       search_directorate_documents: { Args: { p_reference: string; p_offset?: number }; Returns: {
         id: string; material_id: string; desk: "custody" | "supplies"; register: Tables<"directorate_materials">["register"];
         page_no: number; material_name: string; unit: string; direction: string; reference: string; party: string;

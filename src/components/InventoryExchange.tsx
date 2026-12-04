@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarDays, Files, Inbox, Printer, RefreshCw, Search, School as SchoolIcon } from "lucide-react";
 import AnnualInventoryArchive from "@/components/AnnualInventoryArchive";
 import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
+import WithdrawMessageButton from "@/components/WithdrawMessageButton";
 import SchoolMaterialNeeds from "@/components/SchoolMaterialNeeds";
 import SchoolRegisterMatching, { PagesTable, registerLabel, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
 import type { RegisterPage } from "@/lib/schoolRegisterPages";
@@ -32,7 +33,7 @@ const categories: Record<string, string> = {
   chemistry_lab: "مختبر الكيمياء", textbooks: "الكتب المدرسية", other: "مواد أخرى",
 };
 const dateFormat = new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" });
-const reportFields = "id,sender_id,kind,note,parent_id,items,created_at";
+const reportFields = "id,sender_id,kind,note,parent_id,items,created_at,is_education_circular";
 const fieldStyle = "w-full rounded-md border border-input bg-background px-3 py-2";
 
 type Props = {
@@ -658,6 +659,12 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, isE
           </details>}
           <div className="flex flex-wrap gap-2">
             {directorate && <Button variant="outline" size="sm" onClick={() => setPrintReport({ ...report })}>طباعة بترويسة المديرية</Button>}
+            {directorate && report.kind === "directorate_message" && !report.is_education_circular &&
+              (staffDuty === "head" || report.sender_id === userId) && <WithdrawMessageButton id={report.id} onWithdrawn={() => {
+                setReports((current) => current.filter((entry) => entry.id !== report.id));
+                setTarget((current) => current?.id === report.id ? null : current);
+                setRevision((value) => value + 1);
+              }} />}
             {mayRemove(report) &&
               <RemoveSchoolReportButton report={report.id} {...{ school, schoolName }} date={dateFormat.format(new Date(report.created_at))}
                 onRemoved={() => onReportRemoved(report.id)} />}

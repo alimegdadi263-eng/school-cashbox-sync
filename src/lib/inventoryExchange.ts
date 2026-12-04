@@ -15,6 +15,7 @@ export type ReportKind = "inventory" | "feedback" | "request" | "reply" | "schoo
 export type InventoryReport = {
   id: string;
   sender_id?: string;
+  is_education_circular?: boolean;
   kind: ReportKind;
   note: string;
   parent_id: string | null;
