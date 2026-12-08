@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, Files, Inbox, LockKeyhole, LogOut } from "lucide-react";
+import { Archive, ArrowLeft, Banknote, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Package, Users } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
@@ -15,9 +15,40 @@ import { Input } from "@/components/ui/input";
 import { ministryLogo, ministryName, directorateName } from "@/lib/directorateBrand";
 import "./index.css";
 
+const directorateDepartments = [
+  { name: "قسم اللوازم", Icon: Package },
+  { name: "قسم المالية", Icon: Banknote },
+  { name: "قسم الشبكات", Icon: Network },
+  { name: "قسم التعليم العام", Icon: GraduationCap },
+  { name: "قسم الامتحانات", Icon: ClipboardList },
+  { name: "قسم شؤون الموظفين", Icon: Users },
+  { name: "قسم الإشراف", Icon: Eye },
+];
+
+function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) {
+  return <section aria-labelledby="departments-heading" className="space-y-5">
+    <h2 id="departments-heading" className="text-2xl font-extrabold text-[#143e30]">أقسام المديرية</h2>
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {directorateDepartments.map(({ name, Icon }, index) => <li key={name}>
+        {index === 0 ?
+          <button type="button" onClick={openSupplies} className="flex min-h-28 w-full items-center gap-4 rounded-xl border border-[#173e31] bg-[#173e31] p-5 text-start text-white transition-colors hover:bg-[#245441] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#173e31]">
+            <Icon aria-hidden="true" className="shrink-0 text-[#f0d99a]" />
+            <span className="flex-1 text-lg font-bold">{name}</span>
+            <ArrowLeft aria-hidden="true" size={20} />
+          </button> :
+          <div className="flex min-h-28 items-center gap-4 rounded-xl border border-[#cfdfd2] bg-white p-5 text-[#254a3b]">
+            <Icon aria-hidden="true" className="shrink-0" />
+            <div><h3 className="text-lg font-bold">{name}</h3><p className="mt-1 text-sm text-[#536b60]">تحت الإعداد</p></div>
+          </div>}
+      </li>)}
+    </ul>
+  </section>;
+}
+
 function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
   const [isEducationDirector, setIsEducationDirector] = useState(false);
+  const [suppliesOpen, setSuppliesOpen] = useState(false);
   const [selectedSchool, setSelectedSchool] = useState("");
   const [selectedDocument, setSelectedDocument] = useState<DocumentMatch>();
   const [receiptView, setReceiptView] = useState(false);
@@ -46,9 +77,17 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   }}>إعادة المحاولة</Button></p>;
   if (duty === undefined) return <p role="status">جارٍ تحميل صلاحيات قسم اللوازم…</p>;
   if (duty === null) return <InventoryExchange userId={userId} directorate />;
+  if (isEducationDirector && !suppliesOpen) return <DirectorateDepartments openSupplies={() => {
+    setView("dashboard");
+    setSelectedSchool("");
+    setSelectedDocument(undefined);
+    setReceiptView(false);
+    setSuppliesOpen(true);
+  }} />;
 
   const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
   return <div className="space-y-5">
+    {isEducationDirector && <Button type="button" variant="outline" onClick={() => setSuppliesOpen(false)}>العودة إلى أقسام المديرية</Button>}
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
       <div><p className="text-sm font-semibold text-[#395c4a]">{isEducationDirector ? "مدير التربية والتعليم" : staffDuties[duty].title}</p>
         <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{isEducationDirector ? "الدكتور زياد الجراح" : staffDuties[duty].name}</h2></div>
@@ -125,7 +164,7 @@ function Directorate() {
           <div className="min-w-0 space-y-1">
             <p className="text-xs text-white/85 sm:text-sm">{ministryName}</p>
             <h1 className="text-lg font-extrabold leading-tight sm:text-2xl">{directorateName}</h1>
-            <p className="text-xs font-medium text-[#f0d99a] sm:text-sm">قسم اللوازم · جرد المدارس والمراسلات</p>
+            <p className="text-xs font-medium text-[#f0d99a] sm:text-sm">بوابة المديرية</p>
           </div>
         </div>
         <div className="rounded-xl border border-white/25 bg-white/10 px-4 py-3 sm:ms-auto">
