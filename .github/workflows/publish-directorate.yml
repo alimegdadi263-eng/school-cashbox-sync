@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -35,8 +36,23 @@ jobs:
       - name: Add portal homepage
         run: cp dist-directorate/directorate.html dist-directorate/index.html
       - uses: actions/upload-pages-artifact@v4
+        id: upload
         with:
           path: dist-directorate
+      - name: Wait for Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq ".artifacts[] | select(.id == $PAGES_ARTIFACT_ID and .name == \"github-pages\") | .id" | grep -q .; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The uploaded Pages artifact did not become available."
+          exit 1
       - name: Publish portal
         id: deployment
         uses: actions/deploy-pages@v4
