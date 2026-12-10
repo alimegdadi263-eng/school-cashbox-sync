@@ -523,6 +523,7 @@ export type Database = {
         p_balance: number; p_existing: number; p_reason: string
       }; Returns: undefined }
       assign_education_director: { Args: { p_code: string; p_user: string | null }; Returns: undefined }
+      hide_education_director_audit_entry: { Args: { p_id: number }; Returns: undefined }
       withdraw_education_circular: { Args: { p_id: string }; Returns: undefined }
       withdraw_inventory_message: { Args: { p_id: string }; Returns: undefined }
       send_directorate_supply_form: { Args: { p_filename: string; p_school: string | null }; Returns: number }

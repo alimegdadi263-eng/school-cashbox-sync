@@ -99,7 +99,7 @@ export default function SchoolRegisterMatching({ school, name, view, isEducation
   const [rows, setRows] = useState<ApprovedPage[]>([]);
   const [editing, setEditing] = useState("");
   const [saving, setSaving] = useState(false);
-  const [removal, setRemoval] = useState<{ key: string; busy: boolean }>();
+  const [removal, setRemoval] = useState<{ key: string; busy: boolean; error?: string }>();
   const [customCategories, setCustomCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [revision, setRevision] = useState(0);
@@ -182,26 +182,34 @@ export default function SchoolRegisterMatching({ school, name, view, isEducation
     finally { setSaving(false); }
   }
 
-  async function remove(row: ApprovedPage) {
+  async function remove(row: ApprovedPage, explanation: string) {
     if (removal?.busy) return;
-    const explanation = isEducationDirector ? window.prompt("سبب حذف الصفحة من سجل المديرية")?.trim() : undefined;
-    if (isEducationDirector && !explanation) return;
     const key = row.category + "/" + row.page;
+    if (isEducationDirector && !explanation) {
+      setRemoval({ key, busy: false, error: "اكتب سبب الحذف ثم أكّد العملية." });
+      return;
+    }
     setRemoval({ key, busy: true });
     setStatus("");
     try {
       const { error } = await supabase.rpc("remove_approved_school_register_page", {
         p_school: school, p_category: row.category, p_page: row.page, p_source: row.sourceId, ...(explanation ? { p_reason: explanation } : {}),
       });
-      if (error) throw error;
+      if (error) {
+        const message = error.code === "42501" ? "هذا الحساب لا يملك صلاحية حذف الصفحة من سجل المديرية." :
+          error.code === "40001" ? "تغيّرت الصفحة. اضغط تحديث السجلات ثم راجع الصفحة قبل الحذف." :
+          error.code === "22023" ? "راجع سبب الحذف ثم حاول مرة ثانية." :
+          "تعذر حذف الصفحة. حاول مرة ثانية.";
+        setRemoval({ key, busy: false, error: message });
+        return;
+      }
       setComparison(undefined);
       setRows((current) => current.filter((entry) => !(entry.category === row.category && entry.page === row.page)));
       setStatus("تم حذف المادة من سجل المديرية. بقي سجل المدرسة محفوظًا.");
       setRemoval(undefined);
       setRevision((value) => value + 1);
     } catch {
-      setStatus("تعذر حذف المادة. حدّث السجل إذا تغيّرت المادة منذ فتح الصفحة.");
-      setRemoval({ key, busy: false });
+      setRemoval({ key, busy: false, error: "تعذر الاتصال. حدّث السجلات للتحقق من حالة الصفحة." });
     }
   }
 
@@ -307,16 +315,20 @@ export default function SchoolRegisterMatching({ school, name, view, isEducation
         <Button type="button" size="sm" variant="outline" disabled={saving || removal?.busy}
           onClick={() => { setEditing(""); setRemoval({ key, busy: false }); }}>حذف</Button>
       </div>;
-      return <div className="space-y-1 text-sm">
+      return <form className="space-y-2 text-sm" onSubmit={(event) => {
+        event.preventDefault();
+        const reason = String(new FormData(event.currentTarget).get("removalReason") ?? "").trim();
+        const approved = rows.find((entry) => entry.category === row.category && entry.page === row.page);
+        if (approved) void remove(approved, reason);
+      }}>
         <p>هل أنت متأكد من حذف صفحة {row.page} لمادة «{row.name}» من سجل المديرية؟</p>
+        {isEducationDirector && <label className="block">سبب الحذف<Input name="removalReason" maxLength={500} required disabled={removal.busy} /></label>}
+        {removal.error && <p role="alert" className="text-destructive">{removal.error}</p>}
         <div className="flex flex-wrap gap-1">
-          <Button type="button" size="sm" variant="destructive" disabled={removal.busy} onClick={() => {
-            const approved = rows.find((entry) => entry.category === row.category && entry.page === row.page);
-            if (approved) void remove(approved);
-          }}>تأكيد الحذف</Button>
+          <Button type="submit" size="sm" variant="destructive" disabled={removal.busy}>{removal.busy ? "جارٍ الحذف…" : "تأكيد الحذف"}</Button>
           <Button type="button" size="sm" variant="outline" disabled={removal.busy} onClick={() => setRemoval(undefined)}>إلغاء</Button>
         </div>
-      </div>;
+      </form>;
     }} /> : <p>لا توجد مواد معتمدة ضمن هذا الاختيار.</p>)}
     <div className="flex gap-2">
       {offset > 0 && <Button variant="outline" disabled={loading} onClick={() => setOffset(offset - 100)}>السابق</Button>}

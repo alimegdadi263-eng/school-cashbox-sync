@@ -47,6 +47,7 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
   const [circulars, setCirculars] = useState<Circular[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [audits, setAudits] = useState<Audit[]>([]);
+  const [removingAudit, setRemovingAudit] = useState<number>();
   const [target, setTarget] = useState<"all" | "selected">("all");
   const [chosen, setChosen] = useState<string[]>([]);
   const [selectedCircular, setSelectedCircular] = useState("");
@@ -86,6 +87,20 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
     }).catch(() => { if (active) setMessage("تعذر تحميل سجل القرارات."); });
     return () => { active = false; };
   }, [tab, revision]);
+
+  async function removeAudit(row: Audit) {
+    if (removingAudit !== undefined || !window.confirm("هل أنت متأكد من إزالة «" + row.action + "» من سجل التعديلات المعروض؟")) return;
+    setRemovingAudit(row.id);
+    setMessage("");
+    try {
+      const { error } = await supabase.rpc("hide_education_director_audit_entry", { p_id: row.id });
+      if (error) throw error;
+      setAudits((current) => current.filter((entry) => entry.id !== row.id));
+      setMessage("تمت إزالة البند من سجل التعديلات المعروض.");
+      setRevision((current) => current + 1);
+    } catch { setMessage("تعذرت إزالة البند من سجل التعديلات."); }
+    finally { setRemovingAudit(undefined); }
+  }
 
   useEffect(() => {
     if (tab !== "circulars" || !selectedCircular) return;
@@ -255,9 +270,13 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
       </> : <p>لا توجد نتائج لهذا البحث.</p>)}
     </>}
     {tab === "audit" && <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
-      <thead><tr>{["التاريخ","الحساب","العملية","المرجع","السبب"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+      <thead><tr>{["التاريخ","الحساب","العملية","المرجع","السبب","الإجراءات"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
       <tbody>{audits.map((row) => <tr key={row.id}><td>{dateLabel(row.created_at)}</td><td><bdi>{row.actor}</bdi></td>
-        <td>{row.action}</td><td>{row.target}</td><td>{row.reason}</td></tr>)}</tbody>
+        <td>{row.action}</td><td>{row.target}</td><td>{row.reason}</td><td>
+          <Button size="sm" variant="outline" className="text-destructive" disabled={removingAudit !== undefined} onClick={() => void removeAudit(row)}>
+            {removingAudit === row.id ? "جارٍ الحذف…" : "حذف من العرض"}
+          </Button>
+        </td></tr>)}</tbody>
     </table>{!audits.length && <p className="mt-3 text-sm">لا توجد تعديلات مسجّلة بعد.</p>}</div>}
     {print && statistics && createPortal(<article id="directorate-print" dir="rtl">
       <header><img src={ministryLogo} alt="شعار الوزارة" /><div><p>{ministryName}</p><h1>{directorateName}</h1></div></header>
