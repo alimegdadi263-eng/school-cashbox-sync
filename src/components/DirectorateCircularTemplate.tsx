@@ -42,7 +42,7 @@ export default function DirectorateCircularTemplate() {
     const date = read("DATE");
     const [year, month, day] = date.split("-");
     const fields = {
-      NUMBER: read("NUMBER"), DATE: [day, month, year].join("/"), YEAR: year,
+      NUMBER: read("NUMBER"), DATE: [day, month, year].join("/"),
       CORRESPONDING: read("CORRESPONDING"), SUBJECT: read("SUBJECT"), BODY: read("BODY"),
       COPIES: read("COPIES").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => "نسخة / " + line).join("\n"),
     };
