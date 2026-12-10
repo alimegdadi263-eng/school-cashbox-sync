@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 type Details = { department: string; employee: string; ministryNumber: string; nationalNumber: string; custodian: string };
 type Item = { material: string; quantity: number; received: string; withdrawn: string; page: string; notes: string };
-type Receipt = { id: string; created_at: string; details: Details; entries: Item[] };
+type Receipt = { id: string; created_at: string; details: Details; entries: Item[]; revision: number };
 const fields = { department: "الإدارة", employee: "اسم المستلم", ministryNumber: "الرقم الوزاري",
   nationalNumber: "الرقم الوطني", custodian: "اسم أمين العهدة" } as const;
 const emptyItem: Item = { material: "", quantity: 1, received: "", withdrawn: "", page: "", notes: "" };
@@ -14,7 +14,7 @@ const emptyItem: Item = { material: "", quantity: 1, received: "", withdrawn: ""
 export default function EmployeeCustodyReceipts() {
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [entries, setEntries] = useState<Item[]>([{ ...emptyItem }]);
-  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Receipt | null>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [revision, setRevision] = useState(0);
@@ -25,7 +25,7 @@ export default function EmployeeCustodyReceipts() {
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve(supabase.from("directorate_employee_receipts").select("id,created_at,details,entries")
+    void Promise.resolve(supabase.from("directorate_employee_receipts").select("id,created_at,details,entries,revision")
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * 30, page * 30 + 29))
       .then(({ data, error }) => {
         if (!active) return;
@@ -46,6 +46,12 @@ export default function EmployeeCustodyReceipts() {
     setEntries((current) => current.map((entry, pos) => pos === index ? { ...entry, [field]: value } : entry));
   }
 
+  function openForm(receipt: Receipt | null) {
+    setStatus("");
+    setEntries(receipt?.entries ?? [{ ...emptyItem }]);
+    setDraft(receipt);
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -54,33 +60,65 @@ export default function EmployeeCustodyReceipts() {
     const rows = entries.map((entry) => ({ ...entry, material: entry.material.trim() }));
     if (!details.employee || rows.some((entry) => !entry.material || !entry.quantity)) return;
     const payload = JSON.stringify([details, rows]);
-    const id = lastAttempt.current?.payload === payload ? lastAttempt.current.id : crypto.randomUUID();
-    lastAttempt.current = { payload, id };
+    const id = draft?.id ?? (lastAttempt.current?.payload === payload ? lastAttempt.current.id : crypto.randomUUID());
+    if (!draft) lastAttempt.current = { payload, id };
     setBusy(true);
     try {
-      const { error } = await supabase.rpc("save_directorate_employee_receipt", { p_id: id, p_details: details, p_entries: rows });
+      const { error } = await supabase.rpc("save_directorate_employee_receipt", {
+        p_id: id, p_details: details, p_entries: rows,
+        ...(draft ? { p_expected_revision: draft.revision } : {}),
+      });
+      if (error?.code === "40001") {
+        setStatus("تم تعديل الكشف من جلسة أخرى. راجع التعديلات ثم أغلق النموذج وافتح أحدث نسخة من الكشف.");
+        setRevision((value) => value + 1);
+        return;
+      }
       if (error) throw error;
       lastAttempt.current = undefined;
-      setStatus("تم حفظ الكشف. رصيد الجرد لم يتغير.");
-      setEditing(false);
+      setStatus(draft ? "تم حفظ تعديلات الكشف." : "تم حفظ الكشف.");
+      setDraft(undefined);
       setEntries([{ ...emptyItem }]);
-      setPage(0);
+      if (!draft) setPage(0);
       setRevision((value) => value + 1);
     } catch { setStatus("تعذر تأكيد حفظ الكشف. أعد المحاولة بنفس البيانات."); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(receipt: Receipt) {
+    if (busy || draft !== undefined || !window.confirm("هل أنت متأكد من حذف كشف عهدة «" + receipt.details.employee + "»؟")) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const { error } = await supabase.rpc("delete_directorate_employee_receipt", {
+        p_id: receipt.id, p_expected_revision: receipt.revision,
+      });
+      if (error?.code === "40001") {
+        setStatus("تم تعديل الكشف من جلسة أخرى. راجع الكشف المحدّث قبل الحذف.");
+      } else {
+        if (error) throw error;
+        setReceipts((current) => current.filter(({ id }) => id !== receipt.id));
+        if (page > 0 && receipts.length === 1) setPage(page - 1);
+        setStatus("تم حذف كشف العهدة.");
+      }
+      setRevision((value) => value + 1);
+    } catch { setStatus("تعذر تأكيد حذف الكشف. أعد المحاولة."); }
     finally { setBusy(false); }
   }
 
   return <section className="space-y-4 rounded-xl border bg-white p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-bold">كشوف تسليم العهدة للموظفين</h3>
-      <Button disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "إغلاق النموذج" : "كشف تسليم جديد"}</Button>
+      <Button disabled={busy} onClick={() => draft === undefined ? openForm(null) : setDraft(undefined)}>
+        {draft === undefined ? "كشف تسليم جديد" : "إغلاق النموذج"}
+      </Button>
     </div>
     <p className="text-sm text-muted-foreground">حفظ الكشف للتوثيق والتوقيع الورقي. العملية لا تُسجّل حركة إخراج من الجرد.</p>
     {status && <p role="status">{status}</p>}
-    {editing && <form className="space-y-3 rounded-lg border p-3" onSubmit={save}>
+    {draft !== undefined && <form key={draft?.id ?? "new"} className="space-y-3 rounded-lg border p-3" onSubmit={save}>
+      {draft && <h4 className="font-semibold">تعديل كشف {draft.details.employee}</h4>}
       <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
         {Object.entries(fields).map(([key, label]) => <label key={key} className="text-sm">{label}
-          <Input name={key} maxLength={150} required={key === "employee"} /></label>)}
+          <Input name={key} defaultValue={draft?.details[key as keyof Details]} maxLength={150} required={key === "employee"} /></label>)}
       </fieldset>
       {entries.map((row, index) => <fieldset key={index} disabled={busy} className="grid items-end gap-2 rounded border p-2 sm:grid-cols-3">
         <legend className="px-2 text-sm">مادة {index + 1}</legend>
@@ -93,12 +131,17 @@ export default function EmployeeCustodyReceipts() {
         {entries.length > 1 && <Button size="sm" type="button" variant="outline" onClick={() => setEntries((current) => current.filter((_, pos) => index !== pos))}>إزالة السطر</Button>}
       </fieldset>)}
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || entries.length >= 100} onClick={() => setEntries((current) => [...current, { ...emptyItem }])}>إضافة مادة</Button>
-        <Button disabled={busy}>حفظ الكشف</Button></div>
+        <Button disabled={busy}>{draft ? "حفظ التعديلات" : "حفظ الكشف"}</Button></div>
     </form>}
     {receipts.length ? <ul className="divide-y rounded-lg border">
       {receipts.map((receipt) => <li key={receipt.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
         <span>{receipt.details.employee} · {receipt.entries.length} مواد · {new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeZone: "Asia/Amman" }).format(new Date(receipt.created_at))}</span>
-        <Button size="sm" variant="outline" onClick={() => setPrint(receipt)}>طباعة الكشف للتوقيع</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={busy || draft !== undefined} onClick={() => openForm(receipt)}>تعديل الكشف</Button>
+          <Button size="sm" variant="outline" className="text-destructive" disabled={busy || draft !== undefined}
+            onClick={() => void remove(receipt)}>حذف الكشف</Button>
+          <Button size="sm" variant="outline" onClick={() => setPrint(receipt)}>طباعة الكشف للتوقيع</Button>
+        </div>
       </li>)}
     </ul> : <p>ما في كشوف محفوظة ضمن هذه الصفحة.</p>}
     <div className="flex gap-2">{page > 0 && <Button variant="outline" onClick={() => setPage(page - 1)}>الأحدث</Button>}
