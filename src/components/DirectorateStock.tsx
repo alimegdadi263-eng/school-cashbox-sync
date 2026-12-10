@@ -75,7 +75,7 @@ async function loadMovements(materialId: string, disposalOnly: boolean) {
 }
 
 export default function DirectorateStock({ duty, desk, isEducationDirector = false, initialDocument }: {
-  duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean; initialDocument?: { register: string; material_id: string; reference: string };
+  duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean; initialDocument?: { register: string; material_id: string; reference?: string };
 }) {
   const [register, setRegister] = useState<Register>(initialDocument?.register ?? "furniture");
   const [book, setBook] = useState(1);
@@ -340,7 +340,7 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
         </div>
         <Button variant="outline" disabled={!movements || !!loadError} onClick={() => setPrint(true)}><Printer size={16} className="me-2"/> طباعة</Button>
       </div>
-      {material && material.id === initialDocument?.material_id && <p className="text-sm">نتيجة البحث عن المستند <bdi>{initialDocument.reference}</bdi></p>}
+      {material && material.id === initialDocument?.material_id && initialDocument.reference && <p className="text-sm">نتيجة البحث عن المستند <bdi>{initialDocument.reference}</bdi></p>}
       {material && movements && <p className="font-semibold">الرصيد الحالي {(balance ?? 0) / 1000} {material.unit}</p>}
       {material && canWrite && !disposals && <>
         <div className="flex flex-wrap gap-2">

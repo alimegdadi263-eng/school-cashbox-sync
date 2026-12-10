@@ -524,6 +524,8 @@ function InventoryTab({
 
   const [stockPage, setStockPage] = useState("");
   const selectedStock = items.find((item) => item.id === stockPage) ?? items[0];
+  const canSetOpeningBalance = !!selectedStock && !selectedStock.movements?.length &&
+    selectedStock.actualBalance === 0 && selectedStock.existing === 0;
   const nextPage = Math.max(0, ...items.map((item) => item.pageNumber ?? item.serialNumber)) + 1;
 
   function shareRegisterPage(entry: RegisterPage) {
@@ -557,17 +559,17 @@ function InventoryTab({
     shareRegisterPage({ category: category.id, page: pageNumber, name: itemName, unit, balance: 0, existing: 0 });
   }
 
-  function addStockMovement(event: React.FormEvent<HTMLFormElement>) {
+  function addStockMovement(event: React.FormEvent<HTMLFormElement>, opening = false) {
     event.preventDefault();
-    if (!selectedStock) return;
+    if (!selectedStock || (opening && !canSetOpeningBalance)) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     const quantity = Number(values.get("quantity"));
-    const direction = values.get("direction") === "issue" ? "issue" : "receive";
-    const party = String(values.get("party")).trim();
-    const reference = String(values.get("reference")).trim();
-    const date = String(values.get("date"));
-    if (!party || !reference || !date || !Number.isFinite(quantity) || quantity <= 0) return;
+    const direction = !opening && values.get("direction") === "issue" ? "issue" : "receive";
+    const party = opening ? "الرصيد المرحّل" : String(values.get("party") ?? "").trim();
+    const reference = opening ? "رصيد افتتاحي" : String(values.get("reference") ?? "").trim();
+    const date = String(values.get("date") ?? "");
+    if (!party || !reference || !date || !Number.isFinite(quantity) || quantity < 0.001 || quantity > 1_000_000_000) return;
     const delta = direction === "receive" ? quantity : -quantity;
     const actualBalance = Math.round((selectedStock.actualBalance + delta) * 1000) / 1000;
     const existing = Math.round((selectedStock.existing + delta) * 1000) / 1000;
@@ -588,6 +590,7 @@ function InventoryTab({
       name, unit: selectedStock.unit ?? "", balance: actualBalance, existing,
       movements: shareableMovements([...(selectedStock.movements ?? []), movement]) });
     form.reset();
+    if (opening) toast({ title: "تم حفظ الرصيد الافتتاحي" });
   }
 
   const updateItem = (id: string, field: keyof InventoryItem, value: string | number) => {
@@ -1025,7 +1028,15 @@ function InventoryTab({
                 <div><dt className="text-muted-foreground">الموجود</dt><dd>{selectedStock.existing}</dd></div>
               </dl>
             </div>
-            <form key={selectedStock.id} onSubmit={addStockMovement} className="grid items-end gap-3 md:grid-cols-3">
+            {canSetOpeningBalance && <details key={selectedStock.id + "/opening"} className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">تسجيل رصيد افتتاحي</summary>
+              <form onSubmit={(event) => addStockMovement(event, true)} className="mt-3 grid items-end gap-3 md:grid-cols-3">
+                <label className="text-sm">تاريخ الرصيد <Input name="date" type="date" defaultValue={format(new Date(), "yyyy-MM-dd")} required /></label>
+                <label className="text-sm">الكمية المتبقية <Input name="quantity" type="number" min="0.001" max="1000000000" step="0.001" required /></label>
+                <Button size="sm">حفظ الرصيد الافتتاحي</Button>
+              </form>
+            </details>}
+            <form key={selectedStock.id} onSubmit={(event) => addStockMovement(event)} className="grid items-end gap-3 md:grid-cols-3">
               <label className="text-sm">الحركة <select className="h-10 w-full rounded-md border bg-background px-2" name="direction">
                 <option value="receive">استلام</option><option value="issue">إخراج</option>
               </select></label>
