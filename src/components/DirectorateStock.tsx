@@ -54,7 +54,7 @@ function RegisterTable({ material, movements, actions }: {
     <tbody>{movements.map((entry) => {
       const received = entry.direction === "receive";
       balance += Math.round(entry.quantity * 1000) * (received ? 1 : -1);
-      return <tr key={entry.id}><td>{entry.posted_on}</td><td><span className="block text-xs">{documentLabels[entry.direction]}</span>{entry.custody_document_pending ? <span className="font-semibold text-amber-800">بانتظار رقم المستند</span> : entry.reference}</td>
+      return <tr key={entry.id}><td>{entry.posted_on}</td><td>{entry.reference !== "رصيد افتتاحي" && <span className="block text-xs">{documentLabels[entry.direction]}</span>}{entry.custody_document_pending ? <span className="font-semibold text-amber-800">بانتظار رقم المستند</span> : entry.reference}</td>
         <td>{entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
         <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td>{actions && <td>{actions(entry)}</td>}</tr>;
     })}</tbody>
@@ -188,15 +188,19 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
     }
   }
 
-  async function postMovement(entry: MovementDraft) {
+  async function postMovement(entry: MovementDraft, opening = false) {
     if (saving.current) return false;
     saving.current = true;
     setBusy(true);
     setNotice("");
     try {
-      const { error } = await supabase.rpc("post_directorate_movement", entry);
+      const { p_id, p_material, p_date, p_quantity, p_serial_from, p_serial_to } = entry;
+      const { error } = opening ? await supabase.rpc("post_directorate_opening_balance", {
+        p_id, p_material, p_date, p_quantity, p_serial_from, p_serial_to,
+      }) : await supabase.rpc("post_directorate_movement", entry);
       if (error) {
-        setNotice(error.code === "23514" ? "رصيد الجهة التي تُخرج المادة لا يكفي لتسجيل الحركة." :
+        setNotice(error.code === "55000" ? "الرصيد الافتتاحي يُسجّل قبل أول حركة في الصفحة." :
+          error.code === "23514" ? "رصيد الجهة التي تُخرج المادة لا يكفي لتسجيل الحركة." :
           error.code === "22023" ? "تحقق من وجهة التسليم أو من أرقام التسلسل المتاحة." :
           "تعذر تأكيد الحركة. يمكنك إعادة المحاولة بنفس البيانات.");
         return false;
@@ -284,6 +288,7 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
         </div>
         {pageAction && <MaterialPageForm key={material.id + pageAction} material={material} remove={pageAction === "delete"} requireReason={isEducationDirector}
           onCancel={() => setPageAction(undefined)} onSaved={() => { setNotice(pageAction === "delete" ? "تم حذف الصفحة." : "تم تعديل بيانات الصفحة."); refresh(); }} />}
+        {movements?.length === 0 && <MovementForm key={material.id + "/opening"} {...{ material, options, busy, postMovement }} opening />}
         <MovementForm key={material.id} {...{ material, options, busy, postMovement }} />
         {desk === "custody" && register !== "licenses" && movements && <MovementForm key={material.id + "/disposal"}
           {...{ material, options, busy, postMovement }} disposalOnly balance={(balance ?? 0) / 1000} />}
@@ -448,9 +453,9 @@ function MovementCorrection({ row, material, remove, requireReason, onCancel, on
   </section>;
 }
 
-function MovementForm({ material, options, busy, postMovement, disposalOnly = false, balance }: {
-  material: Material; options: Options; busy: boolean; postMovement: (entry: MovementDraft) => Promise<boolean>;
-  disposalOnly?: boolean; balance?: number;
+function MovementForm({ material, options, busy, postMovement, disposalOnly = false, opening = false, balance }: {
+  material: Material; options: Options; busy: boolean; postMovement: (entry: MovementDraft, opening?: boolean) => Promise<boolean>;
+  disposalOnly?: boolean; opening?: boolean; balance?: number;
 }) {
   const [direction, setDirection] = useState<Movement["direction"]>(disposalOnly ? "dispose" : "receive");
   const [route, setRoute] = useState("other");
@@ -467,7 +472,7 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
     if (busy) return;
     const form = event.currentTarget;
     if (pending) {
-      if (await postMovement(pending)) { setPending(undefined); lastAttempt.current = undefined; form.reset(); }
+      if (await postMovement(pending, opening)) { setPending(undefined); lastAttempt.current = undefined; form.reset(); }
       return;
     }
     const values = new FormData(form);
@@ -485,42 +490,42 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
     }
     lastAttempt.current = entry;
     setPending(entry);
-    if (await postMovement(entry)) { setPending(undefined); lastAttempt.current = undefined; form.reset(); }
+    if (await postMovement(entry, opening)) { setPending(undefined); lastAttempt.current = undefined; form.reset(); }
   }
 
   return <details className="rounded-lg border bg-[#f6f9f6] p-3">
-    <summary className="cursor-pointer font-semibold">{disposalOnly ? "إتلاف كمية من هذه المادة" : "تسجيل استلام أو إخراج"}</summary>
+    <summary className="cursor-pointer font-semibold">{opening ? "تسجيل رصيد افتتاحي" : disposalOnly ? "إتلاف كمية من هذه المادة" : "تسجيل استلام أو إخراج"}</summary>
     <form onSubmit={submit} className="mt-3 space-y-3">
       <fieldset disabled={busy || !!pending} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {!disposalOnly && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
+        {!disposalOnly && !opening && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
           <option value="receive">إدخال (استلام)</option><option value="issue">{movementNames.issue}</option>
         </select></Field>}
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={ammanDate()} required /></Field>
-        <Field label={licenses ? "بناءً على" : documentLabels[direction]}><Input name="reference" maxLength={150} required /></Field>
-        {supplies && <Field label={direction === "receive" ? "نوع الجهة المسلّمة" : "نوع الجهة المستلمة"}>
+        {!opening && <Field label={licenses ? "بناءً على" : documentLabels[direction]}><Input name="reference" maxLength={150} required /></Field>}
+        {supplies && !opening && <Field label={direction === "receive" ? "نوع الجهة المسلّمة" : "نوع الجهة المستلمة"}>
           <select className={selectStyle} value={route} onChange={(e) => setRoute(e.target.value)}>
             <option value="other">الوزارة أو جهة حكومية أو قسم في المديرية</option>
             <option value="school">مدرسة</option>
             {material.register === "furniture" && <option value="custody">عهدة المديرية</option>}
           </select>
         </Field>}
-        <Field label={toCustody ? "الصفحة المطابقة في سجل العهدة" : direction === "receive" ? "الجهة المسلّمة" : direction === "dispose" ? "جهة الإتلاف" : "الجهة المستلمة"}>
+        {!opening && <Field label={toCustody ? "الصفحة المطابقة في سجل العهدة" : direction === "receive" ? "الجهة المسلّمة" : direction === "dispose" ? "جهة الإتلاف" : "الجهة المستلمة"}>
           {(toCustody || toSchool) ? <select key={route} className={selectStyle} name="target" defaultValue="" required>
             <option value="" disabled>{toCustody ? "اختر صفحة مطابقة" : "اختر المدرسة"}</option>
             {toCustody ? targets.map((target) => <option key={target.id} value={target.id}>{target.page_no} — {target.name}</option>) :
               options.schools.map((school) => <option key={school.code} value={school.code}>{school.name}</option>)}
           </select> : <Input name="party" maxLength={250} required />}
-        </Field>
+        </Field>}
         {toCustody && <p className="text-sm text-muted-foreground">رقم مستند العهدة يُسجّل من حساب أمين العهدة بعد وصول القيد.</p>}
         {toCustody && !targets.length && <p className="text-sm">يضيف أمين العهدة أولًا صفحة أثاث بالاسم والوحدة نفسيهما.</p>}
         {licenses ? <>
           <Field label="رقم التسلسل من"><Input name="from" type="number" min={0} max={999999999999} required /></Field>
           <Field label="رقم التسلسل إلى"><Input name="to" type="number" min={0} max={999999999999} required /></Field>
-          <Field label="اسم الموقّع لإدراجه في السجل"><Input name="signature" maxLength={150} /></Field>
+          {!opening && <Field label="اسم الموقّع لإدراجه في السجل"><Input name="signature" maxLength={150} /></Field>}
         </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={disposalOnly ? balance : 1000000000} required /></Field>}
       </fieldset>
       {direction === "dispose" && <p className="text-sm">المتاح للإتلاف {balance} {material.unit}. بعد الحفظ تظهر الحركة في كشف الإتلاف.</p>}
-      <div className="flex gap-2"><Button disabled={busy || (disposalOnly && !balance)}>{pending ? "إعادة محاولة التسجيل" : disposalOnly ? "حفظ الإتلاف" : "تسجيل الحركة"}</Button>
+      <div className="flex gap-2"><Button disabled={busy || (disposalOnly && !balance)}>{pending ? "إعادة محاولة التسجيل" : opening ? "حفظ الرصيد الافتتاحي" : disposalOnly ? "حفظ الإتلاف" : "تسجيل الحركة"}</Button>
         {pending && <Button variant="outline" type="button" disabled={busy} onClick={() => setPending(undefined)}>مراجعة البيانات</Button>}</div>
     </form>
   </details>;

@@ -646,6 +646,17 @@ export type Database = {
         Args: { p_code: string; p_duty: string; p_user?: string }
         Returns: undefined
       }
+      post_directorate_opening_balance: {
+        Args: {
+          p_id: string
+          p_material: string
+          p_date: string
+          p_quantity: number
+          p_serial_from?: number
+          p_serial_to?: number
+        }
+        Returns: undefined
+      }
       post_directorate_movement: {
         Args: {
           p_custody_material?: string
