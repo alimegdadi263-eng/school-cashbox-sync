@@ -60,6 +60,7 @@ export type Database = {
       }
       directorate_materials: {
         Row: {
+          book_no: number
           desk: string
           directorate_code: string
           id: string
@@ -70,6 +71,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          book_no?: number
           desk: string
           directorate_code: string
           id?: string
@@ -79,6 +81,7 @@ export type Database = {
           unit: string
         }
         Update: {
+          book_no?: number
           desk?: string
           directorate_code?: string
           id?: string
@@ -540,7 +543,23 @@ export type Database = {
       send_school_library: { Args: { p_id: string; p_entries: Json }; Returns: undefined }
       get_school_library: { Args: { p_school: string }; Returns: { items: Json; created_at: string; id: string }[] }
       get_my_school_identity: { Args: Record<PropertyKey, never>; Returns: { school_name: string; principal_name: string | null }[] }
+      list_directorate_register_books: {
+        Args: { p_desk: string; p_register: string }
+        Returns: number[]
+      }
+      add_directorate_register_book: {
+        Args: { p_desk: string; p_register: string; p_book: number }
+        Returns: undefined
+      }
+      list_directorate_custody_transfer_pages: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; name: string; unit: string; page_no: number; book_no: number }[]
+      }
       add_directorate_material:
+        | {
+            Args: { p_register: string; p_page: number; p_name: string; p_unit: string; p_desk: string; p_book: number }
+            Returns: string
+          }
         | {
             Args: {
               p_name: string

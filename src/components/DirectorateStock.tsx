@@ -17,7 +17,7 @@ const documentLabels = {
   issue: "رقم مستند الإخراج",
   dispose: "رقم محضر الإتلاف",
 };
-type TransferTarget = { id: string; name: string; unit: string; page_no: number };
+type TransferTarget = { id: string; name: string; unit: string; page_no: number; book_no: number };
 type Options = { schools: InventorySchool[]; custody: TransferTarget[] };
 type MovementDraft = Database["public"]["Functions"]["post_directorate_movement"]["Args"];
 
@@ -78,6 +78,9 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
   duty: Duty; desk: Material["desk"]; isEducationDirector?: boolean; initialDocument?: { register: string; material_id: string; reference: string };
 }) {
   const [register, setRegister] = useState<Register>(initialDocument?.register ?? "furniture");
+  const [book, setBook] = useState(1);
+  const [books, setBooks] = useState<number[]>([]);
+  const pendingDocument = useRef(initialDocument?.material_id);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [materialId, setMaterialId] = useState(initialDocument?.material_id ?? "");
   const [movements, setMovements] = useState<Movement[] | null>(null);
@@ -93,7 +96,8 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
   const [documentRow, setDocumentRow] = useState<Movement>();
   const [pageAction, setPageAction] = useState<"edit" | "delete">();
   const canWrite = duty === desk || duty === "head";
-  const material = materials.find((entry) => entry.id === materialId && entry.desk === desk && entry.register === register);
+  const pages = materials.filter((entry) => entry.desk === desk && entry.register === register && (entry.book_no ?? 1) === book);
+  const material = pages.find((entry) => entry.id === materialId) ?? pages[0];
   const selectedId = material?.id;
 
   useEffect(() => {
@@ -111,7 +115,12 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
         }
         if (!active) return;
         setMaterials(rows);
-        setMaterialId((id) => rows.some((entry) => entry.id === id) ? id : rows[0]?.id ?? "");
+        const document = rows.find((entry) => entry.id === pendingDocument.current);
+        if (document) {
+          setBook(document.book_no ?? 1);
+          setMaterialId(document.id);
+          pendingDocument.current = undefined;
+        }
       } catch {
         if (active) setLoadError("تعذر تحميل صفحات السجل.");
       }
@@ -121,9 +130,20 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
 
   useEffect(() => {
     let active = true;
+    void Promise.resolve(supabase.rpc("list_directorate_register_books", { p_desk: desk, p_register: register }))
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setLoadError("تعذر تحميل السجلات الإضافية.");
+        else setBooks(data ?? []);
+      }).catch(() => { if (active) setLoadError("تعذر تحميل السجلات الإضافية."); });
+    return () => { active = false; };
+  }, [desk, register, revision]);
+
+  useEffect(() => {
+    let active = true;
     if (canWrite && desk === "supplies") void Promise.all([
       supabase.from("inventory_schools").select("code,name").order("name"),
-      supabase.rpc("find_custody_materials"),
+      supabase.rpc("list_directorate_custody_transfer_pages"),
     ]).then(([schools, custody]) => {
       if (!active) return;
       if (schools.error || custody.error) setLoadError("تعذر تحميل وجهات التسليم.");
@@ -160,6 +180,30 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
     setRevision((value) => value + 1);
   }
 
+  async function addBook(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    const number = Number(new FormData(event.currentTarget).get("book"));
+    saving.current = true;
+    setBusy(true);
+    setNotice("");
+    try {
+      const { error } = await supabase.rpc("add_directorate_register_book", {
+        p_desk: desk, p_register: register, p_book: number,
+      });
+      if (error) throw error;
+      setBooks((current) => [...new Set([...current, number])].sort((a, b) => a - b));
+      setBook(number);
+      setMaterialId("");
+      setNotice("السجل رقم " + number + " جاهز لإضافة الصفحات.");
+    } catch {
+      setNotice("تعذر تجهيز السجل. راجع الرقم والصلاحية ثم حاول مجددًا.");
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   async function addMaterial(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving.current) return;
@@ -170,7 +214,8 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
     setNotice("");
     try {
       const { data, error } = await supabase.rpc("add_directorate_material", {
-        p_register: register, ...(duty === "head" ? { p_desk: desk } : {}), p_page: Number(values.get("page")), p_name: String(values.get("name")), p_unit: String(values.get("unit")),
+        p_register: register, ...(book > 1 ? { p_desk: desk, p_book: book } : duty === "head" ? { p_desk: desk } : {}),
+        p_page: Number(values.get("page")), p_name: String(values.get("name")), p_unit: String(values.get("unit")),
       });
       if (error) {
         setNotice(error.code === "23505" ? "رقم الصفحة مستخدم في هذا السجل." : "تعذر حفظ الصفحة. تحقق من الحقول والصلاحية.");
@@ -218,7 +263,8 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
   }
 
   const balance = movements?.reduce((total, row) => total + Math.round(row.quantity * 1000) * (row.direction === "receive" ? 1 : -1), 0);
-  const title = disposals ? "كشف إتلاف مواد العهدة" : register === "furniture" && desk === "custody" ? "سجل أثاث المديرية" : registerNames[register];
+  const registerTitle = register === "furniture" && desk === "custody" ? "سجل أثاث المديرية" : registerNames[register];
+  const title = disposals ? "كشف إتلاف مواد العهدة" : registerTitle + " " + book;
   const actions = canWrite ? (entry: Movement) => entry.parent_id
     ? <Button size="sm" variant="outline" onClick={() => setDocumentRow(entry)}>
       {entry.custody_document_pending ? "تسجيل" : "تعديل"} {documentLabels[entry.direction]}
@@ -248,16 +294,33 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
     {!disposals && <div className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
       <Field label="السجل"><select className={selectStyle} value={register} disabled={busy} onChange={(e) => {
         setRegister(e.target.value as Register);
+        setBook(1);
+        setBooks([]);
+        setMaterialId("");
         setNotice("");
       }}>{registers.map((key) => <option key={key} value={key}>{key === "furniture" && desk === "custody" ? "سجل أثاث المديرية" : registerNames[key]}</option>)}</select></Field>
+      <Field label="رقم السجل"><select className={selectStyle} value={book} disabled={busy} onChange={(event) => {
+        setBook(Number(event.target.value));
+        setMaterialId("");
+        setNotice("");
+      }}>
+        {[1, ...books].map((number) => <option key={number} value={number}>{registerTitle} {number}</option>)}
+      </select></Field>
       <Field label="صفحة المادة"><select className={selectStyle} value={material?.id ?? ""} disabled={busy} onChange={(e) => {
         setMaterialId(e.target.value);
         setNotice("");
       }}>
         <option value="" disabled>اختر صفحة مادة</option>
-        {materials.filter((entry) => entry.desk === desk && entry.register === register).map((entry) =>
+        {pages.map((entry) =>
           <option key={entry.id} value={entry.id}>{entry.page_no} — {entry.name}</option>)}
       </select></Field>
+      {canWrite && <details className="sm:col-span-2">
+        <summary className="cursor-pointer font-semibold text-[#173e31]">إضافة سجل</summary>
+        <form key={register} onSubmit={addBook} className="mt-3 flex flex-wrap items-end gap-3">
+          <Field label="رقم السجل الجديد"><Input name="book" type="number" min={2} max={2147483647} defaultValue={Math.max(1, ...books) + 1} required disabled={busy} /></Field>
+          <Button disabled={busy}>حفظ السجل</Button>
+        </form>
+      </details>}
       {canWrite && <details className="sm:col-span-2">
         <summary className="cursor-pointer font-semibold text-[#173e31]">إضافة صفحة مادة</summary>
         <form onSubmit={addMaterial} className="mt-3 grid items-end gap-3 sm:grid-cols-4">
@@ -512,7 +575,7 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
         {!opening && <Field label={toCustody ? "الصفحة المطابقة في سجل العهدة" : direction === "receive" ? "الجهة المسلّمة" : direction === "dispose" ? "جهة الإتلاف" : "الجهة المستلمة"}>
           {(toCustody || toSchool) ? <select key={route} className={selectStyle} name="target" defaultValue="" required>
             <option value="" disabled>{toCustody ? "اختر صفحة مطابقة" : "اختر المدرسة"}</option>
-            {toCustody ? targets.map((target) => <option key={target.id} value={target.id}>{target.page_no} — {target.name}</option>) :
+            {toCustody ? targets.map((target) => <option key={target.id} value={target.id}>سجل {target.book_no} · صفحة {target.page_no} — {target.name}</option>) :
               options.schools.map((school) => <option key={school.code} value={school.code}>{school.name}</option>)}
           </select> : <Input name="party" maxLength={250} required />}
         </Field>}
