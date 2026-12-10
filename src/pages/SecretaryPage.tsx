@@ -1036,7 +1036,7 @@ function InventoryTab({
                 <Button size="sm">حفظ الرصيد الافتتاحي</Button>
               </form>
             </details>}
-            <form key={selectedStock.id} onSubmit={(event) => addStockMovement(event)} className="grid items-end gap-3 md:grid-cols-3">
+            <form key={selectedStock.id + "/movement"} onSubmit={(event) => addStockMovement(event)} className="grid items-end gap-3 md:grid-cols-3">
               <label className="text-sm">الحركة <select className="h-10 w-full rounded-md border bg-background px-2" name="direction">
                 <option value="receive">استلام</option><option value="issue">إخراج</option>
               </select></label>
@@ -1057,7 +1057,7 @@ function InventoryTab({
               </table>
               {!selectedStock.movements?.length && <p className="mt-2 text-sm text-muted-foreground">لا توجد حركات مسجّلة لهذه الصفحة.</p>}
             </div>
-            <details key={selectedStock.id} className="rounded-lg border p-3">
+            <details key={selectedStock.id + "/edit"} className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-semibold">تعديل بيانات الصفحة والإتلاف</summary>
               <div className="mt-3 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <label className="text-sm">اسم المادة<Input value={selectedStock.itemName}
