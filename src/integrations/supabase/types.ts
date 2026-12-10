@@ -264,6 +264,10 @@ export type Database = {
         }
         Relationships: []
       }
+      school_supply_form_deliveries: {
+        Row: { school_code: string; object_path: string; sent_at: string }
+        Insert: never; Update: never; Relationships: []
+      }
       inventory_members: {
         Row: {
           directorate_code: string | null
@@ -521,6 +525,7 @@ export type Database = {
       assign_education_director: { Args: { p_code: string; p_user: string | null }; Returns: undefined }
       withdraw_education_circular: { Args: { p_id: string }; Returns: undefined }
       withdraw_inventory_message: { Args: { p_id: string }; Returns: undefined }
+      send_directorate_supply_form: { Args: { p_filename: string; p_school: string | null }; Returns: number }
       search_directorate_documents: { Args: { p_reference: string; p_offset?: number }; Returns: {
         id: string; material_id: string; desk: "custody" | "supplies"; register: Tables<"directorate_materials">["register"];
         page_no: number; material_name: string; unit: string; direction: string; reference: string; party: string;

@@ -52,10 +52,27 @@ const namedFiles: Record<string, string> = {
 };
 const bucket = supabase.storage.from("directorate-supply-forms");
 
+async function downloadForm(path: string, title: string) {
+  const { data, error } = await bucket.download(path);
+  if (error) throw error;
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = title + ".doc";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function identify(name: string) {
   const base = name.replace(/\.doc$/i, "");
   const number = /^QF[ -]*72-4-(\d+)/i.exec(base)?.[1];
   return number ?? namedFiles[base];
+}
+
+function formTitle(key: string) {
+  const number = identify(key);
+  if (!number || !titles[number]) return;
+  return titles[number] + (key.endsWith("-alternate.doc") ? " (نسخة إضافية)" : "");
 }
 
 export default function DirectorateSupplyForms({ directorate }: { directorate: string }) {
@@ -64,6 +81,23 @@ export default function DirectorateSupplyForms({ directorate }: { directorate: s
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [sending, setSending] = useState<{ key: string; title: string }>();
+  const [schools, setSchools] = useState<{ code: string; name: string }[]>();
+  const [recipient, setRecipient] = useState("");
+  const [sendBusy, setSendBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (sending && !schools) {
+      void Promise.resolve(supabase.from("inventory_schools").select("code,name").eq("directorate_code", directorate).order("name"))
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (error) setMessage("تعذر تحميل قائمة المدارس.");
+          else setSchools(data ?? []);
+        }, () => { if (active) setMessage("تعذر تحميل قائمة المدارس."); });
+    }
+    return () => { active = false; };
+  }, [directorate, sending, schools]);
 
   useEffect(() => {
     let active = true;
@@ -109,22 +143,33 @@ export default function DirectorateSupplyForms({ directorate }: { directorate: s
   async function download(key: string, title: string) {
     setMessage("");
     try {
-      const { data, error } = await bucket.download(directorate + "/" + key);
-      if (error) throw error;
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = title + ".doc";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadForm(directorate + "/" + key, title);
     } catch { setMessage("تعذر تنزيل النموذج. حاول مرة ثانية."); }
+  }
+
+  async function send() {
+    if (!sending || !recipient || sendBusy || !schools?.length) return;
+    const school = schools.find(({ code }) => recipient === "school:" + code);
+    const destination = recipient === "all" ? "كل مدارس المديرية" : school?.name;
+    if (!destination || !window.confirm("هل تريد إرسال «" + sending.title + "» إلى " + destination + "؟")) return;
+    setSendBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("send_directorate_supply_form", {
+        p_filename: sending.key, p_school: school?.code ?? null,
+      });
+      if (error) throw error;
+      setMessage(data ? "تم إرسال النموذج إلى " + data + " مدرسة." : "النموذج سبق إرساله إلى المستلمين المحددين.");
+      setSending(undefined);
+    } catch { setMessage("تعذر إرسال النموذج. حاول مرة ثانية."); }
+    finally { setSendBusy(false); }
   }
 
   const rows = files.flatMap((key) => {
     const number = identify(key);
     if (!number || !titles[number]) return [];
-    const title = titles[number] + (key.endsWith("-alternate.doc") ? " (نسخة إضافية)" : "");
-    return title.includes(filter.trim()) ? [{ key, title, number }] : [];
+    const title = formTitle(key);
+    return title?.includes(filter.trim()) ? [{ key, title, number }] : [];
   }).sort((a, b) => Number(a.number) - Number(b.number));
   return <section className="space-y-4 rounded-xl border bg-white p-4">
     <h3 className="text-lg font-bold">نماذج اللوازم</h3>
@@ -139,10 +184,63 @@ export default function DirectorateSupplyForms({ directorate }: { directorate: s
     </div>
     {busy && <p role="status">جارٍ رفع النماذج…</p>}
     {message && <p role="status">{message}</p>}
+    {sending && <form className="space-y-3 rounded-lg border p-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <h4 className="font-semibold">إرسال {sending.title}</h4>
+      <label className="block text-sm">المستلم
+        <select className="block w-full rounded border bg-background p-2 sm:max-w-md" value={recipient}
+          disabled={sendBusy || !schools?.length} onChange={(event) => setRecipient(event.target.value)} required>
+          <option value="">اختر المستلم</option>
+          <option value="all">كل مدارس المديرية</option>
+          {schools?.map(({ code, name }) => <option key={code} value={"school:" + code}>{name}</option>)}
+        </select>
+      </label>
+      <div className="flex gap-2"><Button disabled={sendBusy || !recipient}>{sendBusy ? "جارٍ الإرسال…" : "إرسال النموذج"}</Button>
+        <Button type="button" variant="outline" disabled={sendBusy} onClick={() => setSending(undefined)}>إلغاء</Button></div>
+    </form>}
     {rows.length ? <ul className="divide-y rounded-lg border">
       {rows.map(({ key, title }) => <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3">
-        <span>{title}</span><Button variant="outline" size="sm" onClick={() => void download(key, title)}>تنزيل Word</Button>
+        <span>{title}</span><div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => void download(key, title)}>تنزيل Word</Button>
+          <Button size="sm" disabled={sendBusy} onClick={() => { setRecipient(""); setMessage(""); setSending({ key, title }); }}>إرسال</Button>
+        </div>
       </li>)}
     </ul> : <p>{filter ? "لا توجد نماذج مطابقة." : "لا توجد نماذج مرفوعة بعد."}</p>}
   </section>;
+}
+
+export function SchoolSupplyFormInbox({ school }: { school: string }) {
+  const [files, setFiles] = useState<{ object_path: string; sent_at: string }[]>();
+  const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("school_supply_form_deliveries").select("object_path,sent_at")
+      .eq("school_code", school).order("sent_at", { ascending: false }).order("object_path"))
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setMessage("تعذر تحميل النماذج الواردة.");
+        else setFiles(data ?? []);
+      }, () => { if (active) setMessage("تعذر تحميل النماذج الواردة."); });
+    return () => { active = false; };
+  }, [school, revision]);
+
+  return <details className="space-y-3 rounded-xl border bg-white p-4">
+    <summary className="cursor-pointer font-semibold">نماذج واردة من المديرية {files?.length ? "(" + files.length + ")" : ""}</summary>
+    <Button size="sm" variant="outline" onClick={() => { setMessage(""); setRevision((value) => value + 1); }}>تحديث النماذج</Button>
+    {message && <p role="status">{message}</p>}
+    {files?.length ? <ul className="divide-y">
+      {files.map(({ object_path, sent_at }) => {
+        const key = object_path.split("/").at(-1) ?? "";
+        const title = formTitle(key) ?? "نموذج لوازم";
+        return <li key={object_path} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span>{title} · {new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeZone: "Asia/Amman" }).format(new Date(sent_at))}</span>
+          <Button size="sm" variant="outline" onClick={() => {
+            setMessage("");
+            void downloadForm(object_path, title).catch(() => setMessage("تعذر تنزيل النموذج."));
+          }}>تنزيل Word</Button>
+        </li>;
+      })}
+    </ul> : files && <p>ما في نماذج واردة.</p>}
+  </details>;
 }

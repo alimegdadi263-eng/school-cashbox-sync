@@ -6,6 +6,7 @@ import RemoveSchoolReportButton from "@/components/RemoveSchoolReportButton";
 import WithdrawMessageButton from "@/components/WithdrawMessageButton";
 import SchoolMaterialNeeds from "@/components/SchoolMaterialNeeds";
 import SchoolRegisterMatching, { PagesTable, registerLabel, SchoolRegisterSender } from "@/components/SchoolRegisterMatching";
+import { SchoolSupplyFormInbox } from "@/components/DirectorateSupplyForms";
 import type { RegisterPage } from "@/lib/schoolRegisterPages";
 import { DirectorateLibrary } from "@/components/LibraryRegister";
 import SchoolSupplies from "@/components/SchoolSupplies";
@@ -583,6 +584,7 @@ function SchoolReports({ userId, school, schoolName, directorate, staffDuty, isE
     {staffDuty && view === "library" && <DirectorateLibrary key={school} school={school} schoolName={schoolName} canRemove={staffDuty === "head"} />}
     {staffDuty && (view === "matching" || view === "incoming") &&
       <SchoolRegisterMatching key={school + "/" + view} school={school} name={schoolName} view={view === "incoming" ? "incoming" : "approved"} isEducationDirector={isEducationDirector} />}
+    {!directorate && school && <SchoolSupplyFormInbox key={school} school={school} />}
     {!directorate && school && <SchoolMaterialNeeds school={school} />}
     {!directorate && collectRegisterPages && <SchoolRegisterSender userId={userId} collect={collectRegisterPages} />}
     {!directorate && <AnnualInventoryArchive school={{ code: school, name: schoolName }} userId={userId} />}
