@@ -238,7 +238,12 @@ function loadInventory(userId: string, category: string): InventoryItem[] {
   }
 }
 
-async function collectInventoryReport(userId: string): Promise<(InventoryLine & Pick<RegisterPage, "page" | "unit">)[]> {
+function shareableMovements(movements: SchoolStockMovement[] | undefined): RegisterPage["movements"] {
+  return (movements ?? []).map(({ date, reference, party, direction, quantity, balance }) =>
+    ({ date, reference, party, direction, quantity, balance }));
+}
+
+async function collectInventoryReport(userId: string, includeMovements = false): Promise<(InventoryLine & Pick<RegisterPage, "page" | "unit" | "movements">)[]> {
   try {
     const lan = getElectronLanHelper();
     const connection = await lan?.isConnected();
@@ -258,6 +263,7 @@ async function collectInventoryReport(userId: string): Promise<(InventoryLine & 
         page: Number(item.pageNumber ?? item.serialNumber),
         unit: String(item.unit ?? ""),
         name: String(item.itemName).trim(),
+        ...(includeMovements ? { movements: shareableMovements(item.movements) } : {}),
         balance: Number(item.actualBalance ?? item.quantity ?? 0),
         existing: Number(item.existing ?? item.quantity ?? 0),
         shortage: Number(item.shortage ?? 0),
@@ -282,10 +288,10 @@ async function collectInventoryReport(userId: string): Promise<(InventoryLine & 
 
 async function collectRegisterPages(userId: string): Promise<RegisterPage[]> {
   const [materials, library] = await Promise.all([
-    collectInventoryReport(userId), lanLoad<LibraryEntry[]>(libraryStorageKey(userId), []),
+    collectInventoryReport(userId, true), lanLoad<LibraryEntry[]>(libraryStorageKey(userId), []),
   ]);
   return [
-    ...materials.map(({ category, page, name, unit, balance, existing }) => ({ category, page, name, unit, balance, existing })),
+    ...materials.map(({ category, page, name, unit, balance, existing, movements }) => ({ category, page, name, unit, balance, existing, movements })),
     ...library.map((entry) => ({ category: "library", page: entry.serial, name: entry.title, unit: "نسخة",
       balance: 1, existing: entry.outgoingNumber || entry.outgoingDate ? 0 : 1 })),
   ];
@@ -579,7 +585,8 @@ function InventoryTab({
     }));
     const name = selectedStock.itemName.trim();
     if (name) shareRegisterPage({ category: category.id, page: selectedStock.pageNumber ?? selectedStock.serialNumber,
-      name, unit: selectedStock.unit ?? "", balance: actualBalance, existing });
+      name, unit: selectedStock.unit ?? "", balance: actualBalance, existing,
+      movements: shareableMovements([...(selectedStock.movements ?? []), movement]) });
     form.reset();
   }
 
@@ -1059,7 +1066,8 @@ function InventoryTab({
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => shareRegisterPage({ category: category.id,
                   page: selectedStock.pageNumber ?? selectedStock.serialNumber, name: selectedStock.itemName.trim(),
-                  unit: selectedStock.unit ?? "", balance: selectedStock.actualBalance, existing: selectedStock.existing })}
+                  unit: selectedStock.unit ?? "", balance: selectedStock.actualBalance, existing: selectedStock.existing,
+                  movements: shareableMovements(selectedStock.movements) })}
                   disabled={!selectedStock.itemName.trim()}>مزامنة الصفحة مع المديرية</Button>
                 <Button size="sm" variant="outline" onClick={() => moveItemToDisposal(selectedStock)}>ترحيل للإتلاف</Button>
                 <Button size="sm" variant="destructive" onClick={() => {

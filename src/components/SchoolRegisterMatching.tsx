@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -92,10 +92,26 @@ type ApprovedPage = RegisterPage & { sourceId: string };
 
 export function PagesTable({ rows, actions }: { rows: RegisterPage[]; actions?: (row: RegisterPage) => React.ReactNode }) {
   return <div className="overflow-x-auto"><table className="stock-register-table w-full text-sm">
-    <thead><tr>{["السجل","الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}
+    <thead><tr>{["السجل","رقم الصفحة","المادة","الوحدة","الرصيد","الموجود"].map((name) => <th key={name}>{name}</th>)}
       {actions && <th>الإجراءات</th>}</tr></thead>
-    <tbody>{rows.map((row) => <tr key={row.category + "/" + row.page}><td>{registerLabel(row.category, categoryNames)}</td>
-      <td>{row.page}</td><td>{row.name}</td><td>{row.unit || "—"}</td><td>{row.balance}</td><td>{row.existing}</td>{actions && <td>{actions(row)}</td>}</tr>)}</tbody>
+    <tbody>{rows.map((row) => <Fragment key={row.category + "/" + row.page}>
+      <tr><td>{registerLabel(row.category, categoryNames)}</td>
+        <td>{row.page}</td><td>{row.name}</td><td>{row.unit || "—"}</td><td>{row.balance}</td><td>{row.existing}</td>{actions && <td>{actions(row)}</td>}</tr>
+      {row.category !== "library" && <tr><td colSpan={actions ? 7 : 6}>
+        <details className="space-y-2 text-start">
+          <summary className="cursor-pointer font-semibold">حركات الصفحة {row.page} · {row.name}</summary>
+          {row.movements?.length ? <table className="stock-register-table w-full text-sm">
+            <thead><tr><th rowSpan={2}>التاريخ</th><th rowSpan={2}>رقم المستند</th><th rowSpan={2}>الجهة</th><th colSpan={3}>الكميات</th></tr>
+              <tr><th>مستلم</th><th>مصروف</th><th>رصيد</th></tr></thead>
+            <tbody>{row.movements.map((move, index) => <tr key={index}>
+              <td>{move.date}</td><td>{move.reference}</td><td>{move.party}</td>
+              <td>{move.direction === "receive" ? move.quantity : ""}</td>
+              <td>{move.direction === "issue" ? move.quantity : ""}</td><td>{move.balance}</td>
+            </tr>)}</tbody>
+          </table> : <p>{row.movements ? "لا توجد حركات مسجّلة لهذه الصفحة." : "تفاصيل الحركات تحتاج إلى مزامنة الصفحة من المدرسة."}</p>}
+        </details>
+      </td></tr>}
+    </Fragment>)}</tbody>
   </table></div>;
 }
 

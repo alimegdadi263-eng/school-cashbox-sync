@@ -1,7 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { SchoolStockMovement } from "@/lib/schoolRegisterFiles";
 
 export type RegisterPage = {
   category: string; page: number; name: string; unit: string; balance: number; existing: number;
+  movements?: Omit<SchoolStockMovement, "id">[];
 };
 type Submission = { p_id: string; p_snapshot: boolean; p_entries: RegisterPage[] };
 type Deletion = { p_id: string; p_category: string; p_page: number };
