@@ -9,6 +9,7 @@ import EmployeeCustodyReceipts from "@/components/EmployeeCustodyReceipts";
 import EducationDirector from "@/components/EducationDirector";
 import DirectorateDocumentSearch, { type DocumentMatch } from "@/components/DirectorateDocumentSearch";
 import DirectorateStock from "@/components/DirectorateStock";
+import DirectorateSupplyForms from "@/components/DirectorateSupplyForms";
 import DirectorateCircularTemplate from "@/components/DirectorateCircularTemplate";
 import { staffDuties, type Duty } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
@@ -48,23 +49,25 @@ function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) 
 
 function DirectorateWorkspace({ userId }: { userId: string }) {
   const [duty, setDuty] = useState<Duty | null>();
+  const [directorateCode, setDirectorateCode] = useState("");
   const [isEducationDirector, setIsEducationDirector] = useState(false);
   const [suppliesOpen, setSuppliesOpen] = useState(false);
   const [selectedSchool, setSelectedSchool] = useState("");
   const [selectedDocument, setSelectedDocument] = useState<DocumentMatch>();
   const [receiptView, setReceiptView] = useState(false);
-  const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "circular">("custody");
+  const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "forms" | "circular">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve(supabase.from("directorate_staff").select("duty,is_education_director").eq("user_id", userId).maybeSingle())
+    void Promise.resolve(supabase.from("directorate_staff").select("duty,is_education_director,directorate_code").eq("user_id", userId).maybeSingle())
       .then(({ data, error }) => {
         if (!active) return;
         if (error && !["PGRST205", "42P01"].includes(error.code)) setFailed(true);
         else {
           setDuty(data?.duty ?? null);
+          setDirectorateCode(data?.directorate_code ?? "");
           setIsEducationDirector(!!data?.is_education_director);
           if (data?.is_education_director) setView("dashboard");
         }
@@ -87,6 +90,7 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   }} />;
 
   const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
+  const templatesView = activeView === "forms" || activeView === "circular";
   return <div className="space-y-5">
     {isEducationDirector && <Button type="button" variant="outline" onClick={() => setSuppliesOpen(false)}>العودة إلى أقسام المديرية</Button>}
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
@@ -94,16 +98,17 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
         <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{isEducationDirector ? "الدكتور زياد الجراح" : staffDuties[duty].name}</h2></div>
       {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
         {isEducationDirector && <Button variant={view === "dashboard" ? "default" : "outline"} onClick={() => setView("dashboard")}>لوحة المتابعة</Button>}
-        {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"], ["circular", "نموذج التعميم"]] as const).map(([key, label]) =>
+        {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"], ["forms", "نماذج اللوازم"], ["circular", "نموذج التعميم"]] as const).map(([key, label]) =>
           <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => { setSelectedDocument(undefined); setView(key); }}>{label}</Button>)}
       </nav>}
     </section>
-    {duty !== "records" && activeView !== "circular" && <DirectorateDocumentSearch openDocument={(match) => {
+    {duty !== "records" && !templatesView && <DirectorateDocumentSearch openDocument={(match) => {
       setSelectedDocument(match);
       setReceiptView(false);
       if (duty === "head") setView(match.desk === "custody" ? "custody" : "supplies");
     }} />}
-    {duty === "head" && activeView !== "dashboard" && activeView !== "circular" && <AnnualInventoryArchive directorate />}
+    {duty === "head" && activeView !== "dashboard" && !templatesView && <AnnualInventoryArchive directorate />}
+    {activeView === "forms" && directorateCode && <DirectorateSupplyForms directorate={directorateCode} />}
     {activeView === "circular" && <DirectorateCircularTemplate />}
     {activeView === "dashboard" && <EducationDirector openSchool={(code) => { setSelectedSchool(code); setView("schools"); }} />}
     {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
