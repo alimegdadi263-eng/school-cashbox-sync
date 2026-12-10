@@ -442,7 +442,7 @@ function MaterialPageForm({ material, remove, requireReason, onCancel, onSaved }
     }
   }
   return <form className="space-y-3 rounded-lg border bg-[#f6f9f6] p-3" onSubmit={save}>
-    {remove ? <p>تأكيد حذف صفحة {material.page_no} الخاصة بمادة «{material.name}»؟</p> :
+    {remove ? <p>هل أنت متأكد من حذف صفحة {material.page_no} الخاصة بمادة «{material.name}»؟</p> :
       <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
         <Field label="رقم الصفحة"><Input name="page" type="number" min={1} max={2147483647} defaultValue={material.page_no} required /></Field>
         <Field label="اسم المادة"><Input name="name" maxLength={250} defaultValue={material.name} required /></Field>
@@ -506,7 +506,7 @@ function MovementCorrection({ row, material, remove, requireReason, onCancel, on
         </> : <Field label="الكمية"><Input name="quantity" type="number" step="0.001" min={0.001} max={1000000000} defaultValue={row.quantity} required /></Field>}
       </fieldset>}
       {requireReason && <Field label="سبب التغيير"><Input name="reason" maxLength={500} required /></Field>}
-      {remove && <p>سيُحذف القيد من السجل ويُعاد احتساب الرصيد. إذا كان القيد تحويلًا، يُحذف القيد المقابل أيضًا.</p>}
+      {remove && <p>هل أنت متأكد من حذف الحركة؟ سيُعاد احتساب الرصيد، وإذا كانت الحركة تحويلًا فسيُحذف القيد المقابل أيضًا.</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} variant={remove ? "destructive" : "default"}>{remove ? "تأكيد حذف الحركة" : "حفظ التعديل"}</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>إلغاء</Button>

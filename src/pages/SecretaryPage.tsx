@@ -1082,7 +1082,7 @@ function InventoryTab({
                   disabled={!selectedStock.itemName.trim()}>مزامنة الصفحة مع المديرية</Button>
                 <Button size="sm" variant="outline" onClick={() => moveItemToDisposal(selectedStock)}>ترحيل للإتلاف</Button>
                 <Button size="sm" variant="destructive" onClick={() => {
-                  if (window.confirm("شطب صفحة " + selectedStock.itemName + " وحركاتها من سجل المدرسة؟")) removeItem(selectedStock.id);
+                  if (window.confirm("هل أنت متأكد من شطب صفحة «" + selectedStock.itemName + "» وحركاتها من سجل المدرسة؟")) removeItem(selectedStock.id);
                 }}>شطب الصفحة</Button>
               </div>
             </details>

@@ -16,23 +16,6 @@ const categoryNames: Record<string, string> = {
 
 export function SchoolRegisterSender({ userId, collect }: { userId: string; collect: () => Promise<RegisterPage[]> }) {
   const [message, setMessage] = useState("");
-  const [rejected, setRejected] = useState<{ id: string; rejected_at: string | null; rejection_reason: string | null }[]>([]);
-  const [reviewError, setReviewError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const read = () => {
-      void Promise.resolve(supabase.from("school_register_submissions").select("id,rejected_at,rejection_reason")
-        .eq("sender_id", userId).not("rejected_at", "is", null).order("rejected_at", { ascending: false }).limit(10))
-        .then(({ data, error }) => {
-          if (!active) return;
-          setReviewError(!!error);
-          if (!error) setRejected(data ?? []);
-        }).catch(() => { if (active) setReviewError(true); });
-    };
-    read();
-    const timer = window.setInterval(read, 30000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [userId]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const retry = () => { void flushRegisterPages(userId).catch(() => {}); };
@@ -73,14 +56,6 @@ export function SchoolRegisterSender({ userId, collect }: { userId: string; coll
       <Button variant="outline" disabled={busy} onClick={() => void send(false)}>إعادة إرسال الصفحات المعلّقة</Button>
     </div>
     {message && <p role="status">{message}</p>}
-    {reviewError && <p className="text-sm text-muted-foreground">تعذر تحميل قرارات المديرية.</p>}
-    {rejected.length > 0 && <details>
-      <summary className="cursor-pointer text-sm font-semibold">الإرساليات المرفوضة من المديرية</summary>
-      <ul className="mt-2 space-y-1 text-sm">{rejected.map((entry) => <li key={entry.id}>
-        {entry.rejected_at && new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" }).format(new Date(entry.rejected_at))}
-        {" · "}{entry.rejection_reason}
-      </li>)}</ul>
-    </details>}
   </div>;
 }
 
@@ -239,7 +214,7 @@ export default function SchoolRegisterMatching({ school, name, view, isEducation
         ? await supabase.rpc("reject_school_register_pages", { p_id: id, p_reason: reason.trim() })
         : await supabase.rpc("approve_school_register_pages", { p_id: id });
       if (error) throw error;
-      setStatus(reject ? "تم رفض الإرسالية وحفظ السبب للمدرسة." : "تم اعتماد المواد بنفس السجل ورقم الصفحة.");
+      setStatus(reject ? "تم رفض الإرسالية." : "تم اعتماد المواد بنفس السجل ورقم الصفحة.");
       setRejection("");
       setReason("");
       setRevision((value) => value + 1);
@@ -333,7 +308,7 @@ export default function SchoolRegisterMatching({ school, name, view, isEducation
           onClick={() => { setEditing(""); setRemoval({ key, busy: false }); }}>حذف</Button>
       </div>;
       return <div className="space-y-1 text-sm">
-        <p>حذف {row.name} من سجل المديرية؟</p>
+        <p>هل أنت متأكد من حذف صفحة {row.page} لمادة «{row.name}» من سجل المديرية؟</p>
         <div className="flex flex-wrap gap-1">
           <Button type="button" size="sm" variant="destructive" disabled={removal.busy} onClick={() => {
             const approved = rows.find((entry) => entry.category === row.category && entry.page === row.page);
