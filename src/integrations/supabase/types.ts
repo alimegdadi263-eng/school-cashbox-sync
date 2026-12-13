@@ -566,6 +566,10 @@ export type Database = {
         Args: { p_id: string; p_expected: string; p_material: string; p_reference: string }
         Returns: undefined
       }
+      receive_custody_transfer_on_new_page: {
+        Args: { p_id: string; p_expected: string; p_register: string; p_book: number; p_page: number; p_reference: string }
+        Returns: string
+      }
       add_directorate_register_book: {
         Args: { p_desk: string; p_register: string; p_book: number }
         Returns: undefined
