@@ -244,6 +244,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      directorate_staff_names: {
+        Row: { directorate_code: string; duty: string; display_name: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       directorate_staff: {
         Row: {
           is_education_director: boolean
@@ -506,6 +512,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      set_directorate_staff_name: {
+        Args: { p_duty: string; p_name: string }
+        Returns: string
+      }
       prepare_material_archive_cleanup: { Args: { p_year: number }; Returns: Json }
       close_material_archive_year: { Args: { p_year: number; p_report_ids: string[] }; Returns: number }
       set_custody_transfer_document: {

@@ -12,6 +12,14 @@ export const staffDuties: Record<Duty, { title: string; name: string }> = {
   records: { title: "السجلات", name: "سمية النمرات" },
 };
 
+export const directorateStaffRoles = {
+  director: { title: "مدير التربية والتعليم", name: "الدكتور زياد الجراح" },
+  ...staffDuties,
+};
+
+export type StaffNameRole = keyof typeof directorateStaffRoles;
+export type StaffNames = Partial<Record<StaffNameRole, string>>;
+
 export const registerNames: Record<Register, string> = {
   furniture: "سجل الأثاث",
   seals: "سجل الأختام",

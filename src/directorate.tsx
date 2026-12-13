@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArrowLeft, Banknote, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Package, Users } from "lucide-react";
+import { Archive, ArrowLeft, Banknote, CalendarDays, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Newspaper, Package, Users } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
@@ -11,7 +11,8 @@ import DirectorateDocumentSearch, { type DocumentMatch } from "@/components/Dire
 import DirectorateStock from "@/components/DirectorateStock";
 import DirectorateSupplyForms from "@/components/DirectorateSupplyForms";
 import DirectorateCircularTemplate from "@/components/DirectorateCircularTemplate";
-import { staffDuties, type Duty } from "@/lib/directorateSupplies";
+import DirectorateStaffNames from "@/components/DirectorateStaffNames";
+import { directorateStaffRoles, type Duty, type StaffNameRole, type StaffNames } from "@/lib/directorateSupplies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ministryLogo, ministryName, directorateName } from "@/lib/directorateBrand";
@@ -25,6 +26,8 @@ const directorateDepartments = [
   { name: "قسم الامتحانات", Icon: ClipboardList },
   { name: "قسم شؤون الموظفين", Icon: Users },
   { name: "قسم الإشراف", Icon: Eye },
+  { name: "قسم التخطيط", Icon: CalendarDays },
+  { name: "قسم الإعلام", Icon: Newspaper },
 ];
 
 function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) {
@@ -47,7 +50,7 @@ function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) 
   </section>;
 }
 
-function DirectorateWorkspace({ userId }: { userId: string }) {
+function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDirectorName: (name: string) => void }) {
   const [duty, setDuty] = useState<Duty | null>();
   const [directorateCode, setDirectorateCode] = useState("");
   const [isEducationDirector, setIsEducationDirector] = useState(false);
@@ -58,6 +61,9 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
   const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "forms" | "circular">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [staffNames, setStaffNames] = useState<StaffNames>({});
+  const [namesStatus, setNamesStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [namesRevision, setNamesRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -75,27 +81,56 @@ function DirectorateWorkspace({ userId }: { userId: string }) {
     return () => { active = false; };
   }, [userId, revision]);
 
+  useEffect(() => {
+    if (!directorateCode) return;
+    let active = true;
+    setNamesStatus("loading");
+    void Promise.resolve(supabase.from("directorate_staff_names").select("duty,display_name").eq("directorate_code", directorateCode))
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setNamesStatus("error");
+          return;
+        }
+        const names: StaffNames = Object.fromEntries(data.map(({ duty, display_name }) => [duty, display_name]));
+        setStaffNames(names);
+        if (names.director) onDirectorName(names.director);
+        setNamesStatus("ready");
+      }).catch(() => { if (active) setNamesStatus("error"); });
+    return () => { active = false; };
+  }, [directorateCode, namesRevision, onDirectorName]);
+
+  function updateStaffName(role: StaffNameRole, name: string) {
+    setStaffNames((current) => ({ ...current, [role]: name }));
+    if (role === "director") onDirectorName(name);
+  }
+
   if (failed) return <p role="alert">تعذر تحميل صلاحيات قسم اللوازم. <Button variant="outline" onClick={() => {
     setFailed(false);
     setRevision((value) => value + 1);
   }}>إعادة المحاولة</Button></p>;
   if (duty === undefined) return <p role="status">جارٍ تحميل صلاحيات قسم اللوازم…</p>;
   if (duty === null) return <InventoryExchange userId={userId} directorate />;
-  if (isEducationDirector && !suppliesOpen) return <DirectorateDepartments openSupplies={() => {
+  if (isEducationDirector && !suppliesOpen) return <div className="space-y-5"><DirectorateDepartments openSupplies={() => {
     setView("dashboard");
     setSelectedSchool("");
     setSelectedDocument(undefined);
     setReceiptView(false);
     setSuppliesOpen(true);
-  }} />;
+  }} />
+    {namesStatus === "ready" && <DirectorateStaffNames names={staffNames} onSave={updateStaffName} />}
+    {namesStatus === "loading" && <p role="status">جارٍ تحميل أسماء الموظفين…</p>}
+    {namesStatus === "error" && <p role="alert">تعذر تحميل أسماء الموظفين. <Button variant="outline" onClick={() => setNamesRevision((value) => value + 1)}>إعادة المحاولة</Button></p>}
+  </div>;
 
+  const staffRole = isEducationDirector ? "director" : duty;
   const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
   const templatesView = activeView === "forms" || activeView === "circular";
   return <div className="space-y-5">
     {isEducationDirector && <Button type="button" variant="outline" onClick={() => setSuppliesOpen(false)}>العودة إلى أقسام المديرية</Button>}
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
-      <div><p className="text-sm font-semibold text-[#395c4a]">{isEducationDirector ? "مدير التربية والتعليم" : staffDuties[duty].title}</p>
-        <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{isEducationDirector ? "الدكتور زياد الجراح" : staffDuties[duty].name}</h2></div>
+      <div><p className="text-sm font-semibold text-[#395c4a]">{directorateStaffRoles[staffRole].title}</p>
+        <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{staffNames[staffRole] ?? directorateStaffRoles[staffRole].name}</h2></div>
       {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
         {isEducationDirector && <Button variant={view === "dashboard" ? "default" : "outline"} onClick={() => setView("dashboard")}>لوحة المتابعة</Button>}
         {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"], ["forms", "نماذج اللوازم"], ["circular", "نموذج التعميم"]] as const).map(([key, label]) =>
@@ -125,10 +160,20 @@ function Directorate() {
   const [session, setSession] = useState<Session | null>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
+  const [directorName, setDirectorName] = useState(directorateStaffRoles.director.name);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("directorate_staff_names").select("display_name")
+      .eq("directorate_code", "DIRECTORATE-01").eq("duty", "director").maybeSingle())
+      .then(({ data }) => { if (active && data) setDirectorName(data.display_name); })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -176,7 +221,7 @@ function Directorate() {
         </div>
         <div className="rounded-xl border border-white/25 bg-white/10 px-4 py-3 sm:ms-auto">
           <p className="text-xs text-[#f0d99a]">مدير التربية والتعليم</p>
-          <p className="mt-1 font-bold">الدكتور زياد الجراح</p>
+          <p className="mt-1 font-bold">{directorName}</p>
         </div>
         {session && <Button variant="secondary" className="gap-2" disabled={working} onClick={() => void signOut()}>
           <LogOut size={16} /> تسجيل الخروج
@@ -187,7 +232,7 @@ function Directorate() {
       {session === undefined ? <p role="status">جارٍ التحميل…</p> : session ?
         <>
           {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
-          <DirectorateWorkspace key={session.user.id} userId={session.user.id} />
+          <DirectorateWorkspace key={session.user.id} userId={session.user.id} onDirectorName={setDirectorName} />
         </> :
         <div className="mx-auto grid max-w-5xl overflow-hidden rounded-2xl border border-[#d8e4db] bg-white sm:grid-cols-[1.1fr_1fr]">
           <section className="border-t-4 border-[#b28a37] bg-[#e6efe8] p-5 sm:p-8 lg:p-10">
