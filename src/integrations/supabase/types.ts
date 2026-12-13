@@ -554,6 +554,18 @@ export type Database = {
         Args: { p_desk: string; p_register: string }
         Returns: number[]
       }
+      list_pending_custody_transfers: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; material_name: string; unit: string; quantity: number; reference: string; posted_on: string; expected: string; source_register: string; serial_from: number | null; serial_to: number | null }[]
+      }
+      send_custody_transfer: {
+        Args: { p_id: string; p_material: string; p_date: string; p_reference: string; p_quantity: number; p_serial_from?: number; p_serial_to?: number; p_signed_by?: string }
+        Returns: undefined
+      }
+      receive_custody_transfer: {
+        Args: { p_id: string; p_expected: string; p_material: string; p_reference: string }
+        Returns: undefined
+      }
       add_directorate_register_book: {
         Args: { p_desk: string; p_register: string; p_book: number }
         Returns: undefined

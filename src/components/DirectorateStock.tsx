@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, ClipboardList, Printer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import CustodyTransferInbox from "@/components/CustodyTransferInbox";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
 import { directorateName, ministryLogo, ministryName } from "@/lib/directorateBrand";
@@ -12,6 +13,7 @@ import type { InventorySchool } from "@/lib/inventoryExchange";
 const selectStyle = "h-10 w-full rounded-md border border-input bg-white px-2";
 const registers = Object.keys(registerNames) as Register[];
 const movementNames = { receive: "استلام", issue: "إخراج", dispose: "إتلاف" };
+const custodyTransferParty = "عهدة المديرية — بانتظار تحديد الصفحة";
 const documentLabels = {
   receive: "رقم مستند الإدخال",
   issue: "رقم مستند الإخراج",
@@ -55,7 +57,7 @@ function RegisterTable({ material, movements, actions }: {
       const received = entry.direction === "receive";
       balance += Math.round(entry.quantity * 1000) * (received ? 1 : -1);
       return <tr key={entry.id}><td>{entry.posted_on}</td><td>{entry.reference !== "رصيد افتتاحي" && <span className="block text-xs">{documentLabels[entry.direction]}</span>}{entry.custody_document_pending ? <span className="font-semibold text-amber-800">بانتظار رقم المستند</span> : entry.reference}</td>
-        <td>{entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
+        <td>{entry.party === custodyTransferParty ? "عهدة المديرية" : entry.party}{entry.direction === "dispose" ? " (إتلاف)" : ""}</td><td>{received ? entry.quantity : ""}</td>
         <td>{received ? "" : entry.quantity}</td><td>{balance / 1000}</td>{actions && <td>{actions(entry)}</td>}</tr>;
     })}</tbody>
   </table>;
@@ -240,8 +242,11 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
     setNotice("");
     try {
       const { p_id, p_material, p_date, p_quantity, p_serial_from, p_serial_to } = entry;
+      const sendingToCustody = entry.p_party === custodyTransferParty;
       const { error } = opening ? await supabase.rpc("post_directorate_opening_balance", {
         p_id, p_material, p_date, p_quantity, p_serial_from, p_serial_to,
+      }) : sendingToCustody ? await supabase.rpc("send_custody_transfer", {
+        p_id, p_material, p_date, p_quantity, p_reference: entry.p_reference, p_serial_from, p_serial_to, p_signed_by: entry.p_signed_by,
       }) : await supabase.rpc("post_directorate_movement", entry);
       if (error) {
         setNotice(error.code === "55000" ? "الرصيد الافتتاحي يُسجّل قبل أول حركة في الصفحة." :
@@ -250,7 +255,8 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
           "تعذر تأكيد الحركة. يمكنك إعادة المحاولة بنفس البيانات.");
         return false;
       }
-      setNotice(entry.p_direction === "dispose" ? "تم خصم الكمية وحفظ الحركة في كشف الإتلاف." : "تم تسجيل الحركة وتحديث الرصيد.");
+      setNotice(sendingToCustody ? "تم تسجيل الإخراج وإرساله لأمين العهدة لاختيار صفحة الاستلام." :
+        entry.p_direction === "dispose" ? "تم خصم الكمية وحفظ الحركة في كشف الإتلاف." : "تم تسجيل الحركة وتحديث الرصيد.");
       refresh();
       return true;
     } catch {
@@ -291,6 +297,13 @@ export default function DirectorateStock({ duty, desk, isEducationDirector = fal
         onClick={() => { setDisposals(true); setNotice(""); }}><Trash2 size={16} className="me-2" /> كشف الإتلاف</Button>}
       <Button className="ms-auto" variant="outline" disabled={busy} onClick={refresh}>تحديث</Button>
     </div>
+    {!disposals && desk === "custody" && canWrite && <CustodyTransferInbox revision={revision} onReceived={(register, book, id) => {
+      setRegister(register);
+      setBook(book);
+      setMaterialId(id);
+      setNotice("تم تسجيل الإدخال في صفحة العهدة المحددة.");
+      refresh();
+    }} />}
     {!disposals && <div className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
       <Field label="السجل"><select className={selectStyle} value={register} disabled={busy} onChange={(e) => {
         setRegister(e.target.value as Register);
@@ -498,7 +511,8 @@ function MovementCorrection({ row, material, remove, requireReason, onCancel, on
       {!remove && <fieldset className="grid gap-3 sm:grid-cols-3" disabled={busy}>
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={row.posted_on} required /></Field>
         <Field label={material?.register === "licenses" ? "بناءً على" : documentLabels[row.direction]}><Input name="reference" defaultValue={row.reference} maxLength={150} required /></Field>
-        <Field label="الجهة"><Input name="party" defaultValue={row.party} maxLength={250} readOnly={!!row.school_code || row.party === "عهدة المديرية"} required /></Field>
+        <Field label="الجهة"><Input name="party" defaultValue={row.party} maxLength={250}
+          readOnly={!!row.school_code || row.party === "عهدة المديرية" || row.party === custodyTransferParty} required /></Field>
         {material?.register === "licenses" ? <>
           <Field label="التسلسل من"><Input name="from" type="number" min={0} defaultValue={row.serial_from ?? ""} required /></Field>
           <Field label="التسلسل إلى"><Input name="to" type="number" min={0} defaultValue={row.serial_to ?? ""} required /></Field>
@@ -526,7 +540,9 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
   const lastAttempt = useRef<MovementDraft>();
   const licenses = material.register === "licenses";
   const supplies = material.desk === "supplies";
-  const toCustody = supplies && material.register === "furniture" && route === "custody";
+  const toCustody = supplies && (direction === "issue" || material.register === "furniture") && route === "custody";
+  const sendToCustody = toCustody && direction === "issue";
+  const selectCustodyPage = toCustody && !sendToCustody;
   const toSchool = supplies && route === "school";
   const targets = options.custody.filter((entry) => entry.name === material.name && entry.unit === material.unit);
 
@@ -542,9 +558,9 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
     const entry: MovementDraft = {
       p_id: crypto.randomUUID(), p_material: material.id, p_direction: direction,
       p_date: String(values.get("date")), p_reference: String(values.get("reference")),
-      p_party: String(values.get("party") ?? ""), p_quantity: licenses ? 1 : Number(values.get("quantity")),
+      p_party: sendToCustody ? custodyTransferParty : String(values.get("party") ?? ""), p_quantity: licenses ? 1 : Number(values.get("quantity")),
       ...(licenses ? { p_serial_from: Number(values.get("from")), p_serial_to: Number(values.get("to")), p_signed_by: String(values.get("signature")) } : {}),
-      ...(toCustody ? { p_custody_material: String(values.get("target")) } : toSchool ? { p_school: String(values.get("target")) } : {}),
+      ...(selectCustodyPage ? { p_custody_material: String(values.get("target")) } : toSchool ? { p_school: String(values.get("target")) } : {}),
     };
     const { p_id: omitted, ...fields } = entry;
     if (lastAttempt.current) {
@@ -560,7 +576,10 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
     <summary className="cursor-pointer font-semibold">{opening ? "تسجيل رصيد افتتاحي" : disposalOnly ? "إتلاف كمية من هذه المادة" : "تسجيل استلام أو إخراج"}</summary>
     <form onSubmit={submit} className="mt-3 space-y-3">
       <fieldset disabled={busy || !!pending} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {!disposalOnly && !opening && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => setDirection(e.target.value as Movement["direction"])}>
+        {!disposalOnly && !opening && <Field label="الحركة"><select className={selectStyle} value={direction} onChange={(e) => {
+          setDirection(e.target.value as Movement["direction"]);
+          if (e.target.value === "receive" && material.register !== "furniture" && route === "custody") setRoute("other");
+        }}>
           <option value="receive">إدخال (استلام)</option><option value="issue">{movementNames.issue}</option>
         </select></Field>}
         <Field label="التاريخ"><Input name="date" type="date" defaultValue={ammanDate()} required /></Field>
@@ -569,18 +588,18 @@ function MovementForm({ material, options, busy, postMovement, disposalOnly = fa
           <select className={selectStyle} value={route} onChange={(e) => setRoute(e.target.value)}>
             <option value="other">الوزارة أو جهة حكومية أو قسم في المديرية</option>
             <option value="school">مدرسة</option>
-            {material.register === "furniture" && <option value="custody">عهدة المديرية</option>}
+            {(direction === "issue" || material.register === "furniture") && <option value="custody">عهدة المديرية</option>}
           </select>
         </Field>}
-        {!opening && <Field label={toCustody ? "الصفحة المطابقة في سجل العهدة" : direction === "receive" ? "الجهة المسلّمة" : direction === "dispose" ? "جهة الإتلاف" : "الجهة المستلمة"}>
+        {!opening && !sendToCustody && <Field label={toCustody ? "الصفحة المطابقة في سجل العهدة" : direction === "receive" ? "الجهة المسلّمة" : direction === "dispose" ? "جهة الإتلاف" : "الجهة المستلمة"}>
           {(toCustody || toSchool) ? <select key={route} className={selectStyle} name="target" defaultValue="" required>
             <option value="" disabled>{toCustody ? "اختر صفحة مطابقة" : "اختر المدرسة"}</option>
             {toCustody ? targets.map((target) => <option key={target.id} value={target.id}>سجل {target.book_no} · صفحة {target.page_no} — {target.name}</option>) :
               options.schools.map((school) => <option key={school.code} value={school.code}>{school.name}</option>)}
           </select> : <Input name="party" maxLength={250} required />}
         </Field>}
-        {toCustody && <p className="text-sm text-muted-foreground">رقم مستند العهدة يُسجّل من حساب أمين العهدة بعد وصول القيد.</p>}
-        {toCustody && !targets.length && <p className="text-sm">يضيف أمين العهدة أولًا صفحة أثاث بالاسم والوحدة نفسيهما.</p>}
+        {sendToCustody && <p className="text-sm text-muted-foreground">أمين العهدة يحدد السجل والصفحة ورقم مستند الإدخال عند الاستلام.</p>}
+        {selectCustodyPage && !targets.length && <p className="text-sm">يضيف أمين العهدة أولًا صفحة أثاث بالاسم والوحدة نفسيهما.</p>}
         {licenses ? <>
           <Field label="رقم التسلسل من"><Input name="from" type="number" min={0} max={999999999999} required /></Field>
           <Field label="رقم التسلسل إلى"><Input name="to" type="number" min={0} max={999999999999} required /></Field>
