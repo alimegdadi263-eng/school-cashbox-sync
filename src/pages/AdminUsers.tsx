@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
 import AppLayout from "@/components/AppLayout";
-import { supabase } from "@/integrations/supabase/client";
+import { createSchoolAccessClient, supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,6 +49,7 @@ interface SchoolUser {
 
 export default function AdminUsers() {
   const { toast } = useToast();
+  const { backupNow } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [schoolName, setSchoolName] = useState("");
@@ -56,6 +58,32 @@ export default function AdminUsers() {
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [openingSchool, setOpeningSchool] = useState<string | null>(null);
+
+  const openSchool = async (userId: string) => {
+    setOpeningSchool(userId);
+    try {
+      await backupNow();
+      const { data, error } = await supabase.functions.invoke("admin-open-school", { body: { userId } });
+      if (error || !data?.access_token || !data?.refresh_token) {
+        const message = error?.context instanceof Response ? await error.context.json().catch(() => null) : null;
+        throw new Error(message?.error || "تعذر تجهيز جلسة المدرسة");
+      }
+
+      const schoolClient = createSchoolAccessClient();
+      const { error: sessionError } = await schoolClient.auth.setSession(data);
+      if (sessionError) throw new Error("تعذر بدء جلسة المدرسة");
+
+      const destination = new URL(window.location.href);
+      destination.searchParams.set("schoolAccess", "1");
+      destination.pathname = destination.pathname.replace(/\/users\/?$/, "/");
+      destination.hash = destination.hash.startsWith("#/") ? "/" : "";
+      window.location.replace(destination);
+    } catch (error) {
+      toast({ title: "تعذر فتح حساب المدرسة", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+      setOpeningSchool(null);
+    }
+  };
 
   const fetchUsers = async () => {
     const [profilesRes, rolesRes, credsRes] = await Promise.all([
@@ -480,6 +508,10 @@ export default function AdminUsers() {
                         {user.role !== "admin" && (
                           <>
                             <SchoolSectionsDialog userId={user.id} schoolName={user.school_name || user.email} />
+                            <Button size="sm" variant="outline" disabled={!user.is_active || openingSchool !== null}
+                              onClick={() => void openSchool(user.id)}>
+                              {openingSchool === user.id ? "جارٍ فتح الحساب…" : "دخول لحساب المدرسة"}
+                            </Button>
                             <Button
                               size="sm"
                               variant={user.is_active ? "destructive" : "default"}

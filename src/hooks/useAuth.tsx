@@ -1,5 +1,5 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { isSchoolAccess, supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
 import { useSessionPresence, clearSessionPresence } from "./useSessionPresence";
 import { useCloudBackup, type CloudBackupStatus } from "./useCloudBackup";
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // نبضة الجلسة: تسجيل هذا الجهاز كجلسة نشطة للحساب الحالي
   const schoolUserId = user?.app_metadata.inventory_directorate === true ? null : user?.id ?? null;
-  useSessionPresence(schoolUserId);
+  useSessionPresence(isSchoolAccess ? null : schoolUserId);
 
   // النسخ الاحتياطي السحابي: استعادة العمل عند الدخول وحفظه تلقائياً أثناء العمل
   const { status: backupStatus, lastSyncedAt: lastBackupAt, backupNow } = useCloudBackup(schoolUserId);
@@ -130,6 +130,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await backupNow();
     } catch (e) {
       console.error("backup before signOut failed", e);
+    }
+    if (isSchoolAccess) {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      return;
     }
     if (user?.id) await clearSessionPresence(user.id);
     await supabase.auth.signOut();

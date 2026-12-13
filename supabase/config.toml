@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.provision-school-batch]
 verify_jwt = false
+
+[functions.admin-open-school]
+verify_jwt = false

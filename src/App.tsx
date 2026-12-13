@@ -6,7 +6,8 @@ import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from 
 import { FinanceProvider } from "@/context/FinanceContext";
 import { NetworkProvider, useNetwork } from "@/context/NetworkContext";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { useState } from "react";
+import { isSchoolAccess, supabase } from "@/integrations/supabase/client";
 import Index from "./pages/Index";
 import { canOpenSchoolPath } from "@/lib/schoolSections";
 import CashBook from "./pages/CashBook";
@@ -73,7 +74,39 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
 }
 
 function SchoolApplication({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading, schoolName, signOut } = useAuth();
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState(false);
+
+  const returnToAdmin = async () => {
+    setLeaving(true);
+    setLeaveError(false);
+    try {
+      if (user) await signOut();
+      const destination = new URL(window.location.href);
+      destination.searchParams.delete("schoolAccess");
+      if (isDesktopApp) destination.hash = "/users";
+      else destination.pathname = "/users";
+      window.location.replace(destination);
+    } catch {
+      setLeaveError(true);
+      setLeaving(false);
+    }
+  };
+
+  if (isSchoolAccess) return (
+    <>
+      <div dir="rtl" className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-primary px-4 py-2 text-primary-foreground">
+        <span>{loading ? "جارٍ فتح حساب المدرسة…" : user ? `جلسة مدير النظام في حساب المدرسة · ${schoolName}` : "انتهت جلسة المدرسة"}</span>
+        <button type="button" className="rounded border px-3 py-1" disabled={leaving || loading} onClick={() => void returnToAdmin()}>
+          {leaving ? "جارٍ الرجوع…" : "الرجوع إلى إدارة الحسابات"}
+        </button>
+        {leaveError && <span role="alert">تعذر إنهاء جلسة المدرسة. حاول مرة أخرى.</span>}
+      </div>
+      {user && children}
+    </>
+  );
+
   if (user?.app_metadata.inventory_directorate === true) return (
     <main dir="rtl" className="mx-auto max-w-lg space-y-4 p-6 text-right">
       <h1 className="text-xl font-bold">جرد المدارس</h1>

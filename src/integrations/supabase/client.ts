@@ -6,10 +6,24 @@ import { brokeredPreviewStorage } from './previewAuthStorage';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+export const isSchoolAccess = new URLSearchParams(window.location.search).get("schoolAccess") === "1";
+
+export function createSchoolAccessClient() {
+  return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: {
+      storage: window.sessionStorage,
+      storageKey: "sb-admin-school-access",
+      persistSession: true,
+      autoRefreshToken: isSchoolAccess,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = isSchoolAccess ? createSchoolAccessClient() : createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     storage: brokeredPreviewStorage(),
     ...(window.location.pathname.endsWith("/directorate.html") ? { storageKey: "sb-school-inventory-directorate-auth" } : {}),
