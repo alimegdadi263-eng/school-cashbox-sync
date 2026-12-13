@@ -570,6 +570,10 @@ export type Database = {
         Args: { p_id: string; p_expected: string; p_register: string; p_book: number; p_page: number; p_reference: string }
         Returns: string
       }
+      list_custody_transfer_matching_pages: {
+        Args: { p_id: string; p_register: string; p_book: number }
+        Returns: { id: string; page_no: number; unit: string }[]
+      }
       add_directorate_register_book: {
         Args: { p_desk: string; p_register: string; p_book: number }
         Returns: undefined

@@ -6,7 +6,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { registerNames } from "@/lib/directorateSupplies";
 
 type Transfer = Database["public"]["Functions"]["list_pending_custody_transfers"]["Returns"][number];
-type Page = { id: string; page_no: number };
+type Page = Database["public"]["Functions"]["list_custody_transfer_matching_pages"]["Returns"][number];
 
 export default function CustodyTransferInbox({ revision, onReceived }: { revision: number; onReceived: (register: string, book: number, id: string) => void }) {
   const [rows, setRows] = useState<Transfer[]>();
@@ -46,9 +46,9 @@ export default function CustodyTransferInbox({ revision, onReceived }: { revisio
   useEffect(() => {
     if (!selected || !register || !book) return;
     let active = true;
-    const query = supabase.from("directorate_materials").select("id,page_no").eq("desk", "custody")
-      .eq("register", register).eq("book_no", Number(book)).eq("name", selected.material_name).eq("unit", selected.unit);
-    void Promise.resolve(query.order("page_no"))
+    void Promise.resolve(supabase.rpc("list_custody_transfer_matching_pages", {
+      p_id: selected.id, p_register: register, p_book: Number(book),
+    }))
       .then(({ data, error }) => {
         if (active) {
           if (error) setMessage("تعذر تحميل صفحات المادة.");
@@ -138,7 +138,7 @@ export default function CustodyTransferInbox({ revision, onReceived }: { revisio
           <select className="block h-10 w-full rounded border bg-background px-2" value={target} required disabled={!pages}
             onChange={(event) => { setTarget(event.target.value); setMessage(""); }}>
             <option value="" disabled>اختر صفحة أو أنشئ صفحة جديدة</option>
-            {pages?.map((page) => <option key={page.id} value={page.id}>صفحة {page.page_no}</option>)}
+            {pages?.map((page) => <option key={page.id} value={page.id}>صفحة {page.page_no} · {page.unit}</option>)}
             {pages && <option value="new">إنشاء صفحة جديدة للمادة</option>}
           </select>
         </label>
