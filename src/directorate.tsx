@@ -178,6 +178,35 @@ function Directorate() {
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const [directorName, setDirectorName] = useState(directorateStaffRoles.director.name);
+  const [portalStatus, setPortalStatus] = useState<"checking" | "enabled" | "paused" | "error">("checking");
+
+  useEffect(() => {
+    let active = true;
+    let checking = false;
+    async function checkStatus() {
+      if (checking) return;
+      checking = true;
+      try {
+        const { data, error } = await supabase.from("directorate_portal_status").select("enabled").eq("id", 1).single();
+        if (active) {
+          const notInstalled = error?.code === "PGRST205" || error?.code === "42P01";
+          setPortalStatus(notInstalled ? "enabled" : error || !data ? "error" : data.enabled ? "enabled" : "paused");
+        }
+      } catch {
+        if (active) setPortalStatus("error");
+      } finally {
+        checking = false;
+      }
+    }
+    void checkStatus();
+    const timer = window.setInterval(checkStatus, 15_000);
+    window.addEventListener("focus", checkStatus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkStatus);
+    };
+  }, []);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
@@ -246,7 +275,10 @@ function Directorate() {
       </div>
     </header>
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-5 lg:px-8 lg:py-8">
-      {session === undefined ? <p role="status">جارٍ التحميل…</p> : session ?
+      {portalStatus !== "enabled" ? <p role="status" className="rounded-xl border bg-white p-5">
+        {portalStatus === "checking" ? "جارٍ التحقق من حالة البوابة…" : portalStatus === "paused" ?
+          "بوابة المديرية متوقفة مؤقتًا بقرار مدير النظام." : "تعذر التحقق من حالة البوابة. ستتم إعادة المحاولة تلقائيًا."}
+      </p> : session === undefined ? <p role="status">جارٍ التحميل…</p> : session ?
         <>
           {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
           <DirectorateWorkspace key={session.user.id} userId={session.user.id} onDirectorName={setDirectorName} />

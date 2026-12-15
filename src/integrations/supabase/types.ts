@@ -244,6 +244,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      directorate_portal_status: {
+        Row: { id: number; enabled: boolean }
+        Insert: never
+        Update: { enabled?: boolean }
+        Relationships: []
+      }
       directorate_forms_staff: {
         Row: { user_id: string; directorate_code: string }
         Insert: never

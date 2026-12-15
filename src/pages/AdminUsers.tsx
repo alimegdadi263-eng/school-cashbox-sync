@@ -21,6 +21,7 @@ import {
 import { UserPlus, Users, ShieldCheck, ShieldOff, Trash2, Eye, EyeOff, Clock, Search, Download, MonitorSmartphone, AlertTriangle, RefreshCw } from "lucide-react";
 import ChangePasswordDialog from "@/components/ChangePasswordDialog";
 import InventoryAdmin from "@/components/InventoryAdmin";
+import DirectoratePortalControl from "@/components/DirectoratePortalControl";
 import SchoolSectionsDialog from "@/components/SchoolSectionsDialog";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -312,6 +313,7 @@ export default function AdminUsers() {
       <div className="space-y-6 max-w-3xl">
         <h1 className="text-2xl font-bold text-foreground">إدارة المستخدمين</h1>
 
+        <DirectoratePortalControl />
         <InventoryAdmin />
 
         {/* Create user form */}
