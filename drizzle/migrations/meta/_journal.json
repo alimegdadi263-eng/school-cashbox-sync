@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797344022424,
+      "tag": "0000_directorate_forms_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797344034210,
+      "tag": "0001_directorate_portal_status",
+      "breakpoints": true
+    }
+  ]
+}
