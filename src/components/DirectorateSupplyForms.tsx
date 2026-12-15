@@ -75,7 +75,7 @@ function formTitle(key: string) {
   return titles[number] + (key.endsWith("-alternate.doc") ? " (نسخة إضافية)" : "");
 }
 
-export default function DirectorateSupplyForms({ directorate }: { directorate: string }) {
+export default function DirectorateSupplyForms({ directorate, downloadOnly = false }: { directorate: string; downloadOnly?: boolean }) {
   const [files, setFiles] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
@@ -175,12 +175,12 @@ export default function DirectorateSupplyForms({ directorate }: { directorate: s
     <h3 className="text-lg font-bold">نماذج اللوازم</h3>
     <div className="flex flex-wrap items-end gap-4">
       <label className="text-sm">البحث باسم النموذج<Input value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
-      <label className="text-sm">رفع ملفات Word الأصلية
+      {!downloadOnly && <label className="text-sm">رفع ملفات Word الأصلية
         <Input type="file" accept=".doc" multiple disabled={busy} onChange={(event) => {
           void importForms(Array.from(event.target.files ?? []));
           event.target.value = "";
         }} />
-      </label>
+      </label>}
     </div>
     {busy && <p role="status">جارٍ رفع النماذج…</p>}
     {message && <p role="status">{message}</p>}
@@ -201,7 +201,7 @@ export default function DirectorateSupplyForms({ directorate }: { directorate: s
       {rows.map(({ key, title }) => <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3">
         <span>{title}</span><div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => void download(key, title)}>تنزيل Word</Button>
-          <Button size="sm" disabled={sendBusy} onClick={() => { setRecipient(""); setMessage(""); setSending({ key, title }); }}>إرسال</Button>
+          {!downloadOnly && <Button size="sm" disabled={sendBusy} onClick={() => { setRecipient(""); setMessage(""); setSending({ key, title }); }}>إرسال</Button>}
         </div>
       </li>)}
     </ul> : <p>{filter ? "لا توجد نماذج مطابقة." : "لا توجد نماذج مرفوعة بعد."}</p>}

@@ -244,6 +244,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      directorate_forms_staff: {
+        Row: { user_id: string; directorate_code: string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       directorate_staff_names: {
         Row: { directorate_code: string; duty: string; display_name: string }
         Insert: never

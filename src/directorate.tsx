@@ -50,6 +50,18 @@ function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) 
   </section>;
 }
 
+function DirectorateFormsWorkspace({ directorate }: { directorate: string }) {
+  const [view, setView] = useState<"forms" | "circular">("forms");
+  return <section className="space-y-5">
+    <h2 className="text-2xl font-extrabold text-[#143e30]">موظف النماذج والتعاميم</h2>
+    <nav className="flex flex-wrap gap-2" aria-label="أقسام عمل موظف النماذج">
+      <Button aria-pressed={view === "forms"} variant={view === "forms" ? "default" : "outline"} onClick={() => setView("forms")}>نماذج اللوازم</Button>
+      <Button aria-pressed={view === "circular"} variant={view === "circular" ? "default" : "outline"} onClick={() => setView("circular")}>نموذج التعميم</Button>
+    </nav>
+    {view === "forms" ? <DirectorateSupplyForms directorate={directorate} downloadOnly /> : <DirectorateCircularTemplate />}
+  </section>;
+}
+
 function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDirectorName: (name: string) => void }) {
   const [duty, setDuty] = useState<Duty | null>();
   const [directorateCode, setDirectorateCode] = useState("");
@@ -61,17 +73,21 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
   const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "forms" | "circular">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [formsDirectorate, setFormsDirectorate] = useState("");
   const [staffNames, setStaffNames] = useState<StaffNames>({});
   const [namesStatus, setNamesStatus] = useState<"loading" | "ready" | "error">("loading");
   const [namesRevision, setNamesRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve(supabase.from("directorate_staff").select("duty,is_education_director,directorate_code").eq("user_id", userId).maybeSingle())
-      .then(({ data, error }) => {
+    void Promise.all([
+      supabase.from("directorate_staff").select("duty,is_education_director,directorate_code").eq("user_id", userId).maybeSingle(),
+      supabase.from("directorate_forms_staff").select("directorate_code").eq("user_id", userId).maybeSingle(),
+    ]).then(([{ data, error }, forms]) => {
         if (!active) return;
-        if (error && !["PGRST205", "42P01"].includes(error.code)) setFailed(true);
+        if ([error, forms.error].some((failure) => failure && !["PGRST205", "42P01"].includes(failure.code))) setFailed(true);
         else {
+          setFormsDirectorate(forms.data?.directorate_code ?? "");
           setDuty(data?.duty ?? null);
           setDirectorateCode(data?.directorate_code ?? "");
           setIsEducationDirector(!!data?.is_education_director);
@@ -110,6 +126,7 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
     setRevision((value) => value + 1);
   }}>إعادة المحاولة</Button></p>;
   if (duty === undefined) return <p role="status">جارٍ تحميل صلاحيات قسم اللوازم…</p>;
+  if (formsDirectorate) return <DirectorateFormsWorkspace directorate={formsDirectorate} />;
   if (duty === null) return <InventoryExchange userId={userId} directorate />;
   if (isEducationDirector && !suppliesOpen) return <div className="space-y-5"><DirectorateDepartments openSupplies={() => {
     setView("dashboard");
