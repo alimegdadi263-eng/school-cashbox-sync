@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArrowLeft, Banknote, CalendarDays, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Newspaper, Package, Users } from "lucide-react";
+import { Archive, ArrowLeft, Banknote, CalendarDays, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Newspaper, Package, Trophy, Users } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
@@ -28,6 +28,7 @@ const directorateDepartments = [
   { name: "قسم الإشراف", Icon: Eye },
   { name: "قسم التخطيط", Icon: CalendarDays },
   { name: "قسم الإعلام", Icon: Newspaper },
+  { name: "قسم النشاطات", Icon: Trophy },
 ];
 
 function DirectorateDepartments({ openSupplies }: { openSupplies: () => void }) {
