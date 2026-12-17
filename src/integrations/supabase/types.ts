@@ -250,6 +250,12 @@ export type Database = {
         Update: { enabled?: boolean }
         Relationships: []
       }
+      directorate_circular_drafts: {
+        Row: { id: string; user_id: string; audience: "ministry" | "schools"; number: string; circular_date: string; corresponding: string; subject: string; body: string; copies: string; updated_at: string }
+        Insert: Omit<Database["public"]["Tables"]["directorate_circular_drafts"]["Row"], "id" | "user_id" | "updated_at">
+        Update: Partial<Database["public"]["Tables"]["directorate_circular_drafts"]["Insert"]> & { updated_at?: string }
+        Relationships: []
+      }
       directorate_forms_staff: {
         Row: { user_id: string; directorate_code: string }
         Insert: never
