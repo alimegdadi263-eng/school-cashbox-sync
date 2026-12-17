@@ -16,6 +16,7 @@ interface FinanceContextType {
   periodLoading: boolean;
   carryoverSource: string | null;
   openPeriod: (period: string) => Promise<void>;
+  readPeriodTransactions: (first: string, last: string) => Promise<Transaction[]>;
   addTransaction: (tx: Transaction) => void;
   updateTransaction: (tx: Transaction) => void;
   deleteTransaction: (id: string) => void;
@@ -287,6 +288,45 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user?.id, loading, isHydrated, loadFromLan]);
 
+  const readPeriodTransactions = useCallback(async (first: string, last: string) => {
+    if (!user?.id || !getFinanceMonthNames(first).length || !getFinanceMonthNames(last).length || first > last) return [];
+    const uid = user.id;
+    const current = latestStateRef.current;
+    const currentPeriod = getFinancePeriod(current.currentMonth, current.currentYear);
+    const records = new Map<string, Transaction[]>();
+    const prefix = STORAGE_KEY_PREFIX + "-" + uid;
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!key || (key !== prefix && !key.startsWith(prefix + "-"))) continue;
+      try {
+        const saved: FinanceState = JSON.parse(localStorage.getItem(key) ?? "null");
+        if (!saved || !Array.isArray(saved.transactions)) continue;
+        const period = getFinancePeriod(saved.currentMonth, saved.currentYear);
+        if (period && (saved.transactions.length || !records.has(period))) {
+          records.set(period, saved.transactions);
+        }
+      } catch { continue; }
+    }
+    if (await isLanMode()) {
+      for (let period = first; period <= last; period = shiftFinancePeriod(period, 1)) {
+        if (period === currentPeriod) continue;
+        for (const month of getFinanceMonthNames(period)) {
+          const shared = await loadFromLan(uid, month, period.slice(0, 4), true);
+          if (shared && Array.isArray(shared.transactions)) {
+            records.set(period, shared.transactions);
+            break;
+          }
+        }
+        if (period === last) break;
+      }
+    }
+    if (currentPeriod) {
+      records.delete(currentPeriod);
+      records.set(currentPeriod, current.transactions);
+    }
+    return [...new Map([...records.values()].flat().map((tx) => [tx.id, tx])).values()];
+  }, [user?.id, isLanMode, loadFromLan]);
+
   const openPeriod = async (period: string) => {
     const months = getFinanceMonthNames(period);
     const current = latestStateRef.current;
@@ -466,7 +506,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     <FinanceContext.Provider
       value={{
         state, addTransaction, updateTransaction, deleteTransaction,
-        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance, periodLoading, openPeriod, carryoverSource,
+        setOpeningBalances, updateSettings, getColumnBalance, getTotalBalance, periodLoading, openPeriod, readPeriodTransactions, carryoverSource,
       }}
     >
       {children}

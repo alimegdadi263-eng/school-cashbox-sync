@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { format } from "date-fns";
 import AppLayout from "@/components/AppLayout";
 import { useFinance } from "@/context/FinanceContext";
@@ -62,7 +62,7 @@ function saveSdiData(userId: string, data: SdiSavedData) {
 
 export default function SdiAnalysis() {
   const { user, schoolName: authSchoolName } = useAuth();
-  const { state } = useFinance();
+  const { state, periodLoading, readPeriodTransactions } = useFinance();
   const { toast } = useToast();
   const userId = user?.id || "anonymous";
   const schoolName = authSchoolName || state.schoolName || "المدرسة";
@@ -73,6 +73,23 @@ export default function SdiAnalysis() {
 
   const [startDate, setStartDate] = useState<Date | undefined>();
   const [endDate, setEndDate] = useState<Date | undefined>();
+  const firstDay = startDate ? format(startDate, "yyyy-MM-dd") : "";
+  const lastDay = endDate ? format(endDate, "yyyy-MM-dd") : "";
+  const rangeKey = firstDay && lastDay ? userId + "/" + firstDay + "/" + lastDay : "";
+  const [history, setHistory] = useState<{ key: string; transactions?: Transaction[] }>();
+  useEffect(() => {
+    if (!rangeKey || firstDay > lastDay || periodLoading) return;
+    let active = true;
+    void readPeriodTransactions(firstDay.slice(0, 7), lastDay.slice(0, 7)).then(
+      (transactions) => { if (active) setHistory({ key: rangeKey, transactions }); },
+      () => { if (active) setHistory({ key: rangeKey }); },
+    );
+    return () => { active = false; };
+  }, [rangeKey, firstDay, lastDay, periodLoading, readPeriodTransactions, state.transactions]);
+  const rangeNotice = rangeKey && firstDay > lastDay ? "تاريخ البداية لازم يسبق تاريخ النهاية." :
+    rangeKey && (periodLoading || history?.key !== rangeKey) ? "جارٍ تحميل حركات الفترة…" :
+      rangeKey && !history?.transactions ? "تعذر تحميل حركات الفترة. تحقق من الاتصال وأعد اختيار التاريخ." : "";
+  const transactions = rangeKey ? (rangeNotice ? [] : history?.transactions ?? []) : state.transactions;
   const [previousBalance, setPreviousBalance] = useState(saved?.previousBalance || 0);
   const [currentGrant, setCurrentGrant] = useState(saved?.currentGrant || 0);
   const totalBalance = previousBalance + currentGrant;
@@ -99,8 +116,8 @@ export default function SdiAnalysis() {
 
   // Filter SDI transactions by date range
   const sdiTransactions = useMemo(() => {
-    return state.transactions.filter(tx => {
-      if (tx.status !== "active") return false;
+    return transactions.filter(tx => {
+      if (tx.status === "cancelled") return false;
       // Check if this transaction has SDI amounts
       const sdiAmount = tx.amounts?.sdi;
       if (!sdiAmount) return false;
@@ -124,6 +141,7 @@ export default function SdiAnalysis() {
         } else {
           txDate = new Date(tx.date);
         }
+        if (Number.isNaN(txDate.getTime())) return false;
         txDate.setHours(0, 0, 0, 0);
 
         if (startDate) {
@@ -139,7 +157,7 @@ export default function SdiAnalysis() {
       }
       return true;
     });
-  }, [state.transactions, startDate, endDate]);
+  }, [transactions, startDate, endDate]);
 
   // Build rows
   const rows: SdiRow[] = useMemo(() => {
@@ -591,8 +609,8 @@ export default function SdiAnalysis() {
             {rows.length === 0 ? (
               <div className="text-center py-10 text-muted-foreground">
                 <BarChart3 className="w-10 h-10 mx-auto mb-2 opacity-40" />
-                <p>لا توجد حركات صرف من SDI في الفترة المحددة</p>
-                <p className="text-xs mt-1">أضف حركات صرف من حساب SDI في صفحة إضافة الحركات</p>
+                <p role="status">{rangeNotice || "لا توجد حركات صرف من SDI في الفترة المحددة"}</p>
+                {!rangeNotice && <p className="text-xs mt-1">أضف حركات صرف من حساب SDI في صفحة إضافة الحركات</p>}
               </div>
             ) : (
               <div className="border rounded-lg overflow-auto max-h-[500px]">
