@@ -1353,6 +1353,7 @@ function setupAjyalHandlers(mainWindow) {
     let timeout;
     let finished = false;
     let processing = false;
+    let expectedCount;
     const official = (url) => {
       try {
         const domain = new URL(url);
@@ -1390,7 +1391,10 @@ function setupAjyalHandlers(mainWindow) {
           try {
             const bytes = fs.readFileSync(targetFile);
             if (!bytes.length || bytes.length > 50 * 1024 * 1024) throw new Error('حجم الملف غير صالح');
-            finish({ success: true, filename, base64: bytes.toString('base64') });
+            if (!Number.isSafeInteger(expectedCount) || expectedCount < 1) {
+              return finish({ success: false, error: 'تعذر التحقق من عدد طلبة المدرسة قبل التصدير.' });
+            }
+            finish({ success: true, filename, expectedCount, base64: bytes.toString('base64') });
           } catch {
             finish({ success: false, error: 'تعذر قراءة كشف الطلبة' });
           }
@@ -1407,18 +1411,46 @@ function setupAjyalHandlers(mainWindow) {
         try {
           const result = await contents.executeJavaScript(`(() => {
             if (document.querySelector('input[type="password"]')) return '';
-            const groups = ${JSON.stringify(AJYAL_NAV_MAP.import.steps.map((step) => step.targets))};
-            const exports = ${JSON.stringify(AJYAL_NAV_MAP.import.exportButtons)};
+            const groups = ${JSON.stringify([['القوائم والخدمات'], ...AJYAL_NAV_MAP.import.steps.map((step) => step.targets)])};
             const tried = ${JSON.stringify([...clicked])};
-            const normal = value => value.trim().replace(/\\s+/g,' ');
+            const normal = value => value.replace(/[a-z_]+/gi,' ').trim().replace(/\\s+/g,' ');
             const visible = element => element.getClientRects().length && !element.disabled;
             const controls = Array.from(document.querySelectorAll('button,a,input[type="button"],input[type="submit"],[role="button"]')).filter(visible);
-            const label = element => normal(element.innerText || element.value || element.title || element.getAttribute('aria-label') || '');
+            const label = element => normal(element.innerText || element.value || element.title || element.getAttribute('aria-label') || element.textContent || '');
             const find = labels => controls.find(element => labels.includes(label(element)));
-            const exportButton = find(exports);
-            const isStudentList = tried.includes('1') || /(?:student|pupil|طلبة)/i.test(location.pathname) || document.body.innerText.includes('الاسم الكامل');
-            if (exportButton && isStudentList && !tried.includes('export')) {
-              exportButton.click(); return 'export';
+            const exportButton = document.getElementById('ctl00_PlaceHolderMain_btnExportToExcel');
+            const grid = document.getElementById('ctl00_PlaceHolderMain_gvUserInfo');
+            if (exportButton && visible(exportButton)) {
+              if (tried.includes('export')) return '';
+              if (!tried.includes('search')) {
+                const filters = ['ddlProfileStatus','ddlStudySystem','ddlStudentProfileStatus','ddlSectionsStatus','ddlStudyLevels','oDistributionSearch_ddlClass'];
+                for (const field of filters) {
+                  const select = document.getElementById('ctl00_PlaceHolderMain_' + field);
+                  if (!select) continue;
+                  const all = Array.from(select.options || []).find(option => option.text.includes('الكل'));
+                  if (all && select.value !== all.value) {
+                    select.value = all.value;
+                    select.dispatchEvent(new Event('change', {bubbles:true}));
+                    return '';
+                  }
+                }
+                for (const field of ['tbUsername','tbUserID','tbFirstName','tbLastName']) {
+                  const input = document.getElementById('ctl00_PlaceHolderMain_' + field);
+                  if (input) input.value = '';
+                }
+                const search = document.getElementById('ctl00_PlaceHolderMain_ibtnSearch');
+                if (search && visible(search)) { search.click(); return 'search'; }
+              }
+              if (!grid) return '';
+              const digits = text => text.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+              const text = digits([grid.getAttribute('aria-label'), grid.caption?.textContent, grid.innerText].filter(Boolean).join(' '));
+              const count = text.match(/عدد السجلات الكلي\\s*[:：]?\\s*([0-9,]+)/) ||
+                text.match(/([0-9,]+)\\s*عدد السجلات الكلي/);
+              if (!count) return '';
+              const total = Number(count[1].replace(/,/g,''));
+              if (!total) return { empty: true };
+              exportButton.click();
+              return { action:'export', total };
             }
             for (let index=0; index<groups.length; index++) {
               if (tried.includes(String(index))) continue;
@@ -1427,7 +1459,12 @@ function setupAjyalHandlers(mainWindow) {
             }
             return '';
           })()`);
-          if (result) clicked.add(result);
+            if (result?.empty) {
+              finish({ success: false, error: 'لا توجد سجلات طلبة في المدرسة.' });
+            } else if (result?.action === 'export') {
+              expectedCount = result.total;
+              clicked.add('export');
+            } else if (typeof result === 'string' && result) clicked.add(result);
         } catch { /* navigation may replace the document between polls */ }
         finally { processing = false; }
       }, 1200);

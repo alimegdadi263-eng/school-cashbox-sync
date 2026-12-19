@@ -231,7 +231,7 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
     e.target.value = "";
   };
 
-  const importAjyalFile = async (buffer: ArrayBuffer) => {
+  const importAjyalFile = async (buffer: ArrayBuffer, expectedCount?: number) => {
       try {
         let rows: string[][];
         const bytes = new Uint8Array(buffer);
@@ -275,10 +275,10 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
           colIndices["name"] = nameIdx;
         }
 
-        const newStudents: StudentInfo[] = [];
+        const importedStudents: StudentInfo[] = [];
         const current: StudentInfo[] = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-        const existingNames = new Set(current.map(s => `${s.name}_${s.className}`));
-        const existingIds = new Set(current.map(s => s.nationalId).filter(Boolean));
+        const existingNames = new Map(current.map((student, index) => [`${student.name}_${student.className}`, index]));
+        const existingIds = new Map(current.flatMap((student, index) => student.nationalId ? [[student.nationalId, index] as const] : []));
 
         for (let i = headerRow + 1; i < rows.length; i++) {
           const cells = rows[i];
@@ -291,6 +291,7 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
 
           const fullName = getVal("name");
           if (!fullName) continue;
+          if (expectedCount !== undefined && !getVal("nationalId") && !getVal("username")) continue;
 
           const gradeRaw = getVal("grade");
           const grade = mapAjyalGrade(gradeRaw);
@@ -305,13 +306,7 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
 
           const phone = getVal("parentPhone") || getVal("mainPhone") || getVal("studentPhone") || "";
 
-          const key = `${fullName}_${builtClassName}`;
-          const importedId = getVal("nationalId");
-          if (existingNames.has(key) || (importedId && existingIds.has(importedId))) continue;
-          if (importedId) existingIds.add(importedId);
-          existingNames.add(key);
-
-          newStudents.push({
+          importedStudents.push({
             id: generateId(),
             name: fullName,
             className: builtClassName,
@@ -347,9 +342,45 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
           });
         }
 
-        if (newStudents.length > 0) {
-          saveStudents([...current, ...newStudents]);
-          toast({ title: `تم استيراد ${newStudents.length} طالب من ملف أجيال` });
+        if (expectedCount !== undefined && importedStudents.length !== expectedCount) {
+          toast({ title: "كشف أجيال غير مكتمل", description: `عدد سجلات أجيال ${expectedCount}، وعدد الطلاب المقروءين ${importedStudents.length}. حاول التصدير مرة أخرى.`, variant: "destructive" });
+          return;
+        }
+        if (expectedCount !== undefined) {
+          const normalizeSchool = (value: string) => value.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/الشامله/g, "").replace(/\s+/g, " ").trim();
+          const incomingSchools = new Set(importedStudents.map((student) => normalizeSchool(student.school || "")).filter(Boolean));
+          const accountSchool = normalizeSchool(schoolName || "");
+          const currentSchools = new Set(current.map((student) => normalizeSchool(student.school || "")).filter(Boolean));
+          const expectedSchool = accountSchool && accountSchool !== "المدرسه" ? accountSchool : currentSchools.size === 1 ? [...currentSchools][0] : "";
+          if (incomingSchools.size > 1 || (expectedSchool && incomingSchools.size && !incomingSchools.has(expectedSchool))) {
+            toast({ title: "كشف الطلبة لمدرسة مختلفة", description: "افتح حساب المدرسة المطابق لكشف أجيال، ثم أعد الاستيراد.", variant: "destructive" });
+            return;
+          }
+        }
+        const combined = [...current];
+        let added = 0;
+        let updated = 0;
+        for (const student of importedStudents) {
+          const key = `${student.name}_${student.className}`;
+          const existingIndex = (student.nationalId ? existingIds.get(student.nationalId) : undefined) ?? existingNames.get(key);
+          if (existingIndex !== undefined) {
+            if (expectedCount !== undefined) {
+              const previous = combined[existingIndex];
+              const fields = Object.fromEntries(Object.entries(student).filter(([key, value]) => key !== "id" && value !== undefined && value !== ""));
+              combined[existingIndex] = { ...previous, ...fields };
+              updated++;
+            }
+            continue;
+          }
+          existingNames.set(key, combined.length);
+          if (student.nationalId) existingIds.set(student.nationalId, combined.length);
+          combined.push(student);
+          added++;
+        }
+        if (added || updated || expectedCount !== undefined) {
+          saveStudents(combined);
+          toast({ title: expectedCount !== undefined ? `تم جلب كشف المدرسة كاملاً (${expectedCount} طالب)` : `تم استيراد ${added} طالب من ملف أجيال`,
+            description: expectedCount !== undefined ? `جديد: ${added} · موجود وتم تحديثه: ${updated}` : undefined });
         } else {
           toast({ title: "لم يتم العثور على طلاب جدد (قد يكونون مسجلين مسبقاً)", variant: "destructive" });
         }
@@ -370,9 +401,9 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
     toast({ title: "سجّل الدخول في نافذة أجيال بحساب مدير المدرسة", description: "سيتم تنزيل كشف الطلبة واستيراده تلقائيًا عند الوصول إلى القائمة." });
     try {
       const result = await ajyal.downloadRoster();
-      if (!result.success || !result.base64) throw new Error(result.error || "تعذر تنزيل كشف الطلبة.");
+      if (!result.success || !result.base64 || !Number.isSafeInteger(result.expectedCount)) throw new Error(result.error || "تعذر تنزيل كشف الطلبة الكامل.");
       const buffer = Uint8Array.from(atob(result.base64), (character) => character.charCodeAt(0)).buffer;
-      await importAjyalFile(buffer);
+      await importAjyalFile(buffer, result.expectedCount);
     } catch (error) {
       toast({ title: "تعذر الاستيراد من أجيال", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
     } finally {
