@@ -1331,6 +1331,109 @@ function setupAjyalHandlers(mainWindow) {
   });
 
   ipcMain.handle('ajyal-import-students', async () => { return runImportStudents(mainWindow, null); });
+  let rosterWindow = null;
+  ipcMain.handle('ajyal-download-roster', async (event) => {
+    if (event.sender !== mainWindow.webContents) return { success: false, error: 'طلب غير مصرح' };
+    if (rosterWindow && !rosterWindow.isDestroyed()) {
+      rosterWindow.focus();
+      return { success: false, error: 'الاستيراد جارٍ بالفعل' };
+    }
+    const popup = new BrowserWindow({
+      parent: mainWindow,
+      width: 1100, height: 800, title: 'أجيال - استيراد بيانات الطلبة',
+      webPreferences: { partition: 'ajyal-roster-' + crypto.randomUUID(), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    rosterWindow = popup;
+    const contents = popup.webContents;
+    const rosterSession = contents.session;
+    const destination = fs.mkdtempSync(path.join(app.getPath('temp'), 'ajyal-roster-'));
+    let targetFile;
+    let downloadItem;
+    let poll;
+    let timeout;
+    let finished = false;
+    let processing = false;
+    const official = (url) => {
+      try {
+        const domain = new URL(url);
+        return domain.protocol === 'https:' && ['ajyal.moe.gov.jo', 'ajyal.edu.jo'].includes(domain.hostname);
+      } catch { return false; }
+    };
+    return new Promise((resolve) => {
+      function finish(result) {
+        if (finished) return;
+        finished = true;
+        clearInterval(poll);
+        clearTimeout(timeout);
+        rosterSession.removeListener('will-download', onDownload);
+        if (!popup.isDestroyed()) popup.close();
+        if (downloadItem && !downloadItem.isDestroyed?.()) {
+          try { if (downloadItem.getState() === 'progressing') downloadItem.cancel(); } catch {}
+        }
+        try { if (targetFile && fs.existsSync(targetFile)) fs.unlinkSync(targetFile); } catch {}
+        try { fs.rmdirSync(destination); } catch {}
+        if (rosterWindow === popup) rosterWindow = null;
+        resolve(result);
+      }
+      function onDownload(event, item, source) {
+        if (source !== contents) return;
+        if (downloadItem || !official(contents.getURL()) || !/\.(xlsx|xls)$/i.test(item.getFilename())) {
+          event.preventDefault();
+          return;
+        }
+        downloadItem = item;
+        const filename = path.basename(item.getFilename());
+        targetFile = path.join(destination, filename);
+        item.setSavePath(targetFile);
+        item.once('done', (_event, state) => {
+          if (state !== 'completed') return finish({ success: false, error: 'تعذر تنزيل قائمة الطلبة' });
+          try {
+            const bytes = fs.readFileSync(targetFile);
+            if (!bytes.length || bytes.length > 50 * 1024 * 1024) throw new Error('حجم الملف غير صالح');
+            finish({ success: true, filename, base64: bytes.toString('base64') });
+          } catch {
+            finish({ success: false, error: 'تعذر قراءة كشف الطلبة' });
+          }
+        });
+      }
+      // Use only the signed-in principal's visible navigation and export controls.
+      const clicked = new Set();
+      rosterSession.on('will-download', onDownload);
+      popup.once('closed', () => finish({ success: false, error: 'أُغلقت نافذة أجيال' }));
+      timeout = setTimeout(() => finish({ success: false, error: 'انتهت مهلة تسجيل الدخول أو تنزيل القائمة' }), 300000);
+      poll = setInterval(async () => {
+        if (processing || finished || downloadItem || popup.isDestroyed() || contents.isLoading() || !official(contents.getURL())) return;
+        processing = true;
+        try {
+          const result = await contents.executeJavaScript(`(() => {
+            if (document.querySelector('input[type="password"]')) return '';
+            const groups = ${JSON.stringify(AJYAL_NAV_MAP.import.steps.map((step) => step.targets))};
+            const exports = ${JSON.stringify(AJYAL_NAV_MAP.import.exportButtons)};
+            const tried = ${JSON.stringify([...clicked])};
+            const normal = value => value.trim().replace(/\\s+/g,' ');
+            const visible = element => element.getClientRects().length && !element.disabled;
+            const controls = Array.from(document.querySelectorAll('button,a,input[type="button"],input[type="submit"],[role="button"]')).filter(visible);
+            const label = element => normal(element.innerText || element.value || element.title || element.getAttribute('aria-label') || '');
+            const find = labels => controls.find(element => labels.includes(label(element)));
+            const exportButton = find(exports);
+            const isStudentList = tried.includes('1') || /(?:student|pupil|طلبة)/i.test(location.pathname) || document.body.innerText.includes('الاسم الكامل');
+            if (exportButton && isStudentList && !tried.includes('export')) {
+              exportButton.click(); return 'export';
+            }
+            for (let index=0; index<groups.length; index++) {
+              if (tried.includes(String(index))) continue;
+              const button = find(groups[index]);
+              if (button) { button.click(); return String(index); }
+            }
+            return '';
+          })()`);
+          if (result) clicked.add(result);
+        } catch { /* navigation may replace the document between polls */ }
+        finally { processing = false; }
+      }, 1200);
+      popup.loadURL('https://ajyal.moe.gov.jo').catch(() => finish({ success: false, error: 'تعذر فتح منصة أجيال' }));
+    });
+  });
   ipcMain.handle('ajyal-submit-absence', async (_event, data) => { return runSubmitAbsence(mainWindow, data); });
 
   ipcMain.handle('ajyal-close-window', async () => {

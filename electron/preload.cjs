@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     submitAbsence: (data) => ipcRenderer.invoke('ajyal-submit-absence', data),
     /** Import students from Ajyal current page */
     importStudents: () => ipcRenderer.invoke('ajyal-import-students'),
+    downloadRoster: () => ipcRenderer.invoke('ajyal-download-roster'),
     /** Close the Ajyal view */
     closeWindow: () => ipcRenderer.invoke('ajyal-close-window'),
     /** Hide Ajyal view but keep session alive in background (headless mode) */

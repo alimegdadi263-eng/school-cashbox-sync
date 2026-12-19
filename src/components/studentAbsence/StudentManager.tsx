@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, Upload, FileText, FileDown, FileSpreadsheet, AlertTriangle, Settings2, Award } from "lucide-react";
+import { Plus, Trash2, Upload, FileText, FileDown, FileSpreadsheet, AlertTriangle, Settings2, Award, Loader2 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import type { StudentInfo } from "@/types/studentAbsence";
 import { CLASS_NAMES, SECONDARY_CLASSES } from "@/types/timetable";
@@ -83,6 +83,8 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
   const storageKey = `${STUDENTS_LIST_KEY}_${userId}`;
 
   const [students, setStudents] = useState<StudentInfo[]>([]);
+  const [ajyalImporting, setAjyalImporting] = useState(false);
+  const ajyal = (window as any).electronAPI?.ajyal;
   const [name, setName] = useState("");
   const [selectedGrade, setSelectedGrade] = useState("");
   const [selectedSection, setSelectedSection] = useState("");
@@ -229,22 +231,31 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
     e.target.value = "";
   };
 
-  const importExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
+  const importAjyalFile = async (buffer: ArrayBuffer) => {
       try {
-        const html = ev.target?.result as string;
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, "text/html");
-        const rows = doc.querySelectorAll("table tr");
-        if (rows.length < 2) {
+        let rows: string[][];
+        const bytes = new Uint8Array(buffer);
+        if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+          const { default: ExcelJS } = await import("exceljs");
+          const workbook = new ExcelJS.Workbook();
+          await workbook.xlsx.load(buffer);
+          const sheet = workbook.worksheets[0];
+          rows = [];
+          sheet?.eachRow((row) => {
+            rows.push(Array.from({ length: sheet.columnCount }, (_, index) => row.getCell(index + 1).text.trim()));
+          });
+        } else {
+          const doc = new DOMParser().parseFromString(new TextDecoder().decode(buffer), "text/html");
+          rows = Array.from(doc.querySelectorAll("table tr")).map((row) =>
+            Array.from(row.querySelectorAll("th,td")).map((cell) => cell.textContent?.trim() || ""));
+        }
+        const headerRow = rows.findIndex((row) => row.some((cell) => cell.includes("الاسم الكامل")));
+        if (headerRow < 0 || rows.length <= headerRow + 1) {
           toast({ title: "الملف فارغ أو غير صالح", variant: "destructive" });
           return;
         }
 
-        const headers = Array.from(rows[0].querySelectorAll("th, td")).map(th => th.textContent?.trim() || "");
+        const headers = rows[headerRow];
         
         // Build dynamic column index map
         const colIndices: Record<string, number> = {};
@@ -265,15 +276,17 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
         }
 
         const newStudents: StudentInfo[] = [];
-        const existingNames = new Set(students.map(s => `${s.name}_${s.className}`));
+        const current: StudentInfo[] = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+        const existingNames = new Set(current.map(s => `${s.name}_${s.className}`));
+        const existingIds = new Set(current.map(s => s.nationalId).filter(Boolean));
 
-        for (let i = 1; i < rows.length; i++) {
-          const cells = Array.from(rows[i].querySelectorAll("td"));
+        for (let i = headerRow + 1; i < rows.length; i++) {
+          const cells = rows[i];
           if (cells.length < 3) continue;
 
           const getVal = (key: string) => {
             const idx = colIndices[key];
-            return idx !== undefined ? (cells[idx]?.textContent?.trim() || "") : "";
+            return idx !== undefined ? (cells[idx]?.trim() || "") : "";
           };
 
           const fullName = getVal("name");
@@ -293,7 +306,9 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
           const phone = getVal("parentPhone") || getVal("mainPhone") || getVal("studentPhone") || "";
 
           const key = `${fullName}_${builtClassName}`;
-          if (existingNames.has(key)) continue;
+          const importedId = getVal("nationalId");
+          if (existingNames.has(key) || (importedId && existingIds.has(importedId))) continue;
+          if (importedId) existingIds.add(importedId);
           existingNames.add(key);
 
           newStudents.push({
@@ -333,7 +348,7 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
         }
 
         if (newStudents.length > 0) {
-          saveStudents([...students, ...newStudents]);
+          saveStudents([...current, ...newStudents]);
           toast({ title: `تم استيراد ${newStudents.length} طالب من ملف أجيال` });
         } else {
           toast({ title: "لم يتم العثور على طلاب جدد (قد يكونون مسجلين مسبقاً)", variant: "destructive" });
@@ -341,9 +356,28 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
       } catch (err) {
         toast({ title: "خطأ في قراءة الملف", variant: "destructive" });
       }
-    };
-    reader.readAsText(file, "utf-8");
+  };
+
+  const importExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     e.target.value = "";
+    if (file) await importAjyalFile(await file.arrayBuffer());
+  };
+
+  const importDirectlyFromAjyal = async () => {
+    if (!ajyal?.downloadRoster || ajyalImporting) return;
+    setAjyalImporting(true);
+    toast({ title: "سجّل الدخول في نافذة أجيال بحساب مدير المدرسة", description: "سيتم تنزيل كشف الطلبة واستيراده تلقائيًا عند الوصول إلى القائمة." });
+    try {
+      const result = await ajyal.downloadRoster();
+      if (!result.success || !result.base64) throw new Error(result.error || "تعذر تنزيل كشف الطلبة.");
+      const buffer = Uint8Array.from(atob(result.base64), (character) => character.charCodeAt(0)).buffer;
+      await importAjyalFile(buffer);
+    } catch (error) {
+      toast({ title: "تعذر الاستيراد من أجيال", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+    } finally {
+      setAjyalImporting(false);
+    }
   };
 
   return (
@@ -534,6 +568,10 @@ export default function StudentManager({ userId, schoolName, directorateName, pr
               <Button variant="outline" size="sm" asChild><span><FileSpreadsheet className="w-4 h-4 ml-1" /> استيراد Excel (أجيال)</span></Button>
               <input type="file" accept=".xls,.xlsx" className="hidden" onChange={importExcel} />
             </label>
+            {ajyal?.downloadRoster && <Button size="sm" disabled={ajyalImporting} onClick={() => void importDirectlyFromAjyal()}>
+              {ajyalImporting ? <Loader2 className="ml-1 h-4 w-4 animate-spin" /> : <Upload className="ml-1 h-4 w-4" />}
+              {ajyalImporting ? "جارٍ الاستيراد من أجيال…" : "استيراد تلقائي من أجيال"}
+            </Button>}
           </div>
 
           <ExportFieldsDialog
