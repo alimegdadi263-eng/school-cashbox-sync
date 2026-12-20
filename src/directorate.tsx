@@ -9,6 +9,7 @@ import EmployeeCustodyReceipts from "@/components/EmployeeCustodyReceipts";
 import EducationDirector from "@/components/EducationDirector";
 import DirectorateDocumentSearch, { type DocumentMatch } from "@/components/DirectorateDocumentSearch";
 import DirectorateStock from "@/components/DirectorateStock";
+import DirectorateStockStatistics from "@/components/DirectorateStockStatistics";
 import DirectorateSupplyForms from "@/components/DirectorateSupplyForms";
 import DirectorateCircularTemplate from "@/components/DirectorateCircularTemplate";
 import DirectorateStaffNames from "@/components/DirectorateStaffNames";
@@ -71,7 +72,8 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
   const [selectedSchool, setSelectedSchool] = useState("");
   const [selectedDocument, setSelectedDocument] = useState<DocumentMatch>();
   const [receiptView, setReceiptView] = useState(false);
-  const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "forms" | "circular">("custody");
+  const [individualStatistics, setIndividualStatistics] = useState(false);
+  const [view, setView] = useState<"custody" | "supplies" | "schools" | "dashboard" | "forms" | "circular" | "statistics">("custody");
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [formsDirectorate, setFormsDirectorate] = useState("");
@@ -142,8 +144,8 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
   </div>;
 
   const staffRole = isEducationDirector ? "director" : duty;
-  const activeView = duty === "head" ? view : duty === "records" ? "schools" : duty;
-  const templatesView = activeView === "forms" || activeView === "circular";
+  const activeView = duty === "head" ? view : individualStatistics ? "statistics" : duty === "records" ? "schools" : duty;
+  const templatesView = activeView === "forms" || activeView === "circular" || activeView === "statistics";
   return <div className="space-y-5">
     {isEducationDirector && <Button type="button" variant="outline" onClick={() => setSuppliesOpen(false)}>العودة إلى أقسام المديرية</Button>}
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfdfd2] bg-[#e9f2eb] p-5">
@@ -151,8 +153,12 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
         <h2 className="mt-1 text-2xl font-extrabold text-[#143e30]">{staffNames[staffRole] ?? directorateStaffRoles[staffRole].name}</h2></div>
       {duty === "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
         {isEducationDirector && <Button variant={view === "dashboard" ? "default" : "outline"} onClick={() => setView("dashboard")}>لوحة المتابعة</Button>}
-        {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"], ["forms", "نماذج اللوازم"], ["circular", "نموذج التعميم"]] as const).map(([key, label]) =>
+        {([["custody", "أمين العهدة"], ["supplies", "أمين اللوازم"], ["schools", "السجلات وجرد المدارس"], ["statistics", "إحصائية المواد"], ["forms", "نماذج اللوازم"], ["circular", "نموذج التعميم"]] as const).map(([key, label]) =>
           <Button key={key} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => { setSelectedDocument(undefined); setView(key); }}>{label}</Button>)}
+      </nav>}
+      {duty !== "head" && <nav className="flex flex-wrap gap-2" aria-label="أقسام العمل">
+        <Button variant={individualStatistics ? "outline" : "default"} aria-pressed={!individualStatistics} onClick={() => setIndividualStatistics(false)}>السجلات</Button>
+        <Button variant={individualStatistics ? "default" : "outline"} aria-pressed={individualStatistics} onClick={() => setIndividualStatistics(true)}>إحصائية المواد</Button>
       </nav>}
     </section>
     {duty !== "records" && !templatesView && <DirectorateDocumentSearch openDocument={(match) => {
@@ -163,6 +169,7 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
     {duty === "head" && activeView !== "dashboard" && !templatesView && <AnnualInventoryArchive directorate />}
     {activeView === "forms" && directorateCode && <DirectorateSupplyForms directorate={directorateCode} />}
     {activeView === "circular" && <DirectorateCircularTemplate />}
+    {activeView === "statistics" && <DirectorateStockStatistics duty={duty} />}
     {activeView === "dashboard" && <EducationDirector openSchool={(code) => { setSelectedSchool(code); setView("schools"); }} />}
     {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
       <Button variant={!receiptView ? "default" : "outline"} aria-pressed={!receiptView} onClick={() => setReceiptView(false)}>سجلات العهدة</Button>

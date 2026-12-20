@@ -530,6 +530,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      list_directorate_material_statistics: {
+        Args: { p_desk: string }
+        Returns: { material_id: string; register: string; book_no: number; page_no: number; name: string; unit: string; balance: number }[]
+      }
       set_directorate_staff_name: {
         Args: { p_duty: string; p_name: string }
         Returns: string
