@@ -2,7 +2,7 @@
  * Auto-updater module using electron-updater with GitHub Releases.
  * Falls back to direct GitHub API check if electron-updater fails.
  */
-const { dialog, app, shell } = require('electron');
+const { dialog, app } = require('electron');
 const https = require('https');
 
 const GITHUB_OWNER = 'alimegdadi263-eng';
@@ -139,8 +139,8 @@ function setupAutoUpdater(mainWindow) {
 
   try {
     autoUpdater.setFeedURL(UPDATE_FEED);
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.autoRunAppAfterInstall = true;
     autoUpdater.allowPrerelease = false;
     autoUpdater.allowDowngrade = false;
@@ -158,16 +158,7 @@ function setupAutoUpdater(mainWindow) {
       updateCheckInProgress = false;
       updateState(mainWindow, 'available', info.version, 0);
       logInfo('Update available', info);
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'تحديث متوفر',
-        message: `يتوفر إصدار جديد (${info.version}).\nالإصدار الحالي: ${app.getVersion()}\n\nهل تريد تحميله وتثبيته الآن؟`,
-        buttons: ['نعم، حدّث الآن', 'لاحقاً'],
-        defaultId: 0,
-        cancelId: 1,
-      }).then(({ response }) => {
-        if (response === 0) downloadAvailableUpdate();
-      }).catch(err => logError('Dialog error', err));
+      updateState(mainWindow, 'downloading', info.version, 0);
     });
 
     autoUpdater.on('update-not-available', (info) => {
@@ -187,23 +178,19 @@ function setupAutoUpdater(mainWindow) {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'التحديث جاهز',
-        message: `تم تحميل الإصدار ${info.version} بنجاح.\nسيتم إعادة تشغيل البرنامج لتثبيت التحديث.`,
-        buttons: ['أعد التشغيل الآن', 'لاحقاً'],
+        message: `تم تنزيل الإصدار ${info.version} داخل البرنامج. سيتم تثبيته عند الإغلاق، أو يمكنك إعادة التشغيل الآن.`,
+        buttons: ['إعادة التشغيل الآن', 'عند الإغلاق'],
         defaultId: 0,
         cancelId: 1,
       }).then(({ response }) => {
-        if (response === 0) {
-          logInfo('Installing downloaded update now', { version: info.version });
-          autoUpdater.quitAndInstall(true, true);
-        }
+        if (response === 0) autoUpdater.quitAndInstall(false, true);
       }).catch(err => logError('Dialog error', err));
     });
 
     autoUpdater.on('error', (err) => {
       updateCheckInProgress = false;
-      logError('electron-updater error, trying GitHub API fallback', err);
-      // Fallback to direct GitHub API
-      checkViaGitHubAPI(true);
+      logError('Update failed', err);
+      updateState(mainWindow, 'error', '', 0);
     });
   } catch (err) {
     logError('Failed to initialize auto updater', err);
@@ -237,33 +224,23 @@ async function checkViaGitHubAPI(showDialog = true) {
 
     if (cmp > 0) {
       updateState(currentMainWindow, 'available', release.version, 0);
-      const setupAsset = release.assets.find(a => a.name.endsWith('.exe') && a.name.includes('Setup'));
-      
       const message = [
         `يتوفر إصدار جديد: ${release.version}`,
         `الإصدار الحالي: ${currentVersion}`,
         `تاريخ النشر: ${release.publishedAt ? new Date(release.publishedAt).toLocaleDateString('ar') : 'غير معروف'}`,
         '',
-        setupAsset
-          ? `حجم الملف: ${(setupAsset.size / (1024 * 1024)).toFixed(1)} MB`
-          : 'لم يتم العثور على ملف التثبيت.',
-        '',
-        'هل تريد فتح صفحة التحميل؟',
+        'تعذر تشغيل خدمة التحديث داخل البرنامج. أعد محاولة التحقق بعد التأكد من الاتصال بالإنترنت.',
       ].join('\n');
 
       const { response } = await dialog.showMessageBox(currentMainWindow, {
         type: 'info',
         title: 'تحديث متوفر',
         message,
-        buttons: ['فتح صفحة التحميل', 'لاحقاً'],
+        buttons: ['حسناً'],
         defaultId: 0,
         cancelId: 1,
       });
 
-      if (response === 0) {
-        const url = setupAsset ? setupAsset.url : release.htmlUrl;
-        shell.openExternal(url);
-      }
     } else {
       updateState(currentMainWindow, 'not-available', '', 0);
       if (showDialog) {
