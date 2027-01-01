@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArrowLeft, Banknote, CalendarDays, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, Network, Newspaper, Package, Trophy, Users } from "lucide-react";
+import { Archive, ArrowLeft, Banknote, CalendarDays, ClipboardList, Eye, Files, GraduationCap, Inbox, LockKeyhole, LogOut, MapPin, Network, Newspaper, Package, Trophy, Users } from "lucide-react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import InventoryExchange from "@/components/InventoryExchange";
@@ -282,6 +282,21 @@ function Directorate() {
         </Button>}
       </div>
     </header>
+    <section aria-label="موقع المديرية الجغرافي" className="border-b border-[#d8e4db] bg-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3 lg:px-8">
+        <div className="flex items-center gap-3 text-[#173e31]">
+          <MapPin size={22} aria-hidden="true" />
+          <div>
+            <h2 className="font-bold">موقع المديرية الجغرافي</h2>
+            <p className="text-sm text-[#496657]">كفريوبا، غرب إشارة ناطفة، مقابل متصرفية لواء غرب إربد</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a className="rounded-lg border border-[#b5cbbd] px-4 py-2 text-sm font-semibold text-[#173e31] hover:bg-[#e6efe8]" href="https://www.google.com/maps/search/?api=1&query=كفريوبا%20غرب%20إشارة%20ناطفة%20مقابل%20متصرفية%20لواء%20غرب%20إربد" target="_blank" rel="noreferrer">Google Maps</a>
+          <a className="rounded-lg bg-[#173e31] px-4 py-2 text-sm font-semibold text-white hover:bg-[#28533e]" href="https://www.waze.com/ul?q=كفريوبا%20غرب%20إشارة%20ناطفة%20متصرفية%20لواء%20غرب%20إربد&navigate=yes" target="_blank" rel="noreferrer">الاتجاهات عبر Waze</a>
+        </div>
+      </div>
+    </section>
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-5 lg:px-8 lg:py-8">
       {portalStatus !== "enabled" ? <p role="status" className="rounded-xl border bg-white p-5">
         {portalStatus === "checking" ? "جارٍ التحقق من حالة البوابة…" : portalStatus === "paused" ?
