@@ -18,7 +18,7 @@ win:
       arch:
         - x64
   icon: public/favicon.ico
-  artifactName: "${productName}-Setup-${version}.${ext}"
+  artifactName: "SchoolCashbox-Setup-${version}.${ext}"
 nsis:
   oneClick: false
   perMachine: false
