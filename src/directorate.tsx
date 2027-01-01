@@ -170,6 +170,7 @@ function DirectorateWorkspace({ userId, onDirectorName }: { userId: string; onDi
     {activeView === "forms" && directorateCode && <DirectorateSupplyForms directorate={directorateCode} />}
     {activeView === "circular" && <DirectorateCircularTemplate />}
     {activeView === "statistics" && <DirectorateStockStatistics duty={duty} />}
+    {activeView === "custody" && !receiptView && <DirectorateStockStatistics duty={duty} chartOnly />}
     {activeView === "dashboard" && <EducationDirector openSchool={(code) => { setSelectedSchool(code); setView("schools"); }} />}
     {activeView === "custody" && <nav className="flex gap-2" aria-label="العهدة">
       <Button variant={!receiptView ? "default" : "outline"} aria-pressed={!receiptView} onClick={() => setReceiptView(false)}>سجلات العهدة</Button>

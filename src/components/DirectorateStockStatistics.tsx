@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { directorateName, ministryLogo, ministryName } from "@/lib/directorateBrand";
 import { ammanDate, registerNames, staffDuties, type Duty } from "@/lib/directorateSupplies";
+import StatisticsChart from "@/components/StatisticsChart";
 
 type Desk = "custody" | "supplies";
 type Statistic = Database["public"]["Functions"]["list_directorate_material_statistics"]["Returns"][number];
@@ -36,8 +37,8 @@ function StatisticsTable({ group }: { group: RegisterGroup }) {
   </table>;
 }
 
-export default function DirectorateStockStatistics({ duty }: { duty: Duty }) {
-  const canChooseDesk = duty === "head" || duty === "records";
+export default function DirectorateStockStatistics({ duty, chartOnly = false }: { duty: Duty; chartOnly?: boolean }) {
+  const canChooseDesk = !chartOnly && (duty === "head" || duty === "records");
   const [desk, setDesk] = useState<Desk>(duty === "supplies" ? "supplies" : "custody");
   const [result, setResult] = useState<Statistic[] | null>(null);
   const [error, setError] = useState("");
@@ -78,6 +79,11 @@ export default function DirectorateStockStatistics({ duty }: { duty: Duty }) {
     };
   }, [printing]);
 
+  const chart = result && <StatisticsChart title="عدد صفحات المواد حسب السجل" unit="صفحة"
+    rows={groups.filter((group) => group.rows.length > 0).map((group) => ({ name: group.title, value: group.rows.length }))} />;
+
+  if (chartOnly) return error ? <p role="alert">{error}</p> : result ? chart : <p role="status">جارٍ تحميل الإحصائيات…</p>;
+
   return <section className="space-y-4 rounded-xl border bg-white p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 text-lg font-bold"><ClipboardList size={20} /> إحصائية المواد · {staffDuties[desk].title}</h3>
@@ -92,6 +98,7 @@ export default function DirectorateStockStatistics({ duty }: { duty: Duty }) {
     </nav>}
     {error ? <p role="alert" className="text-destructive">{error}</p> : !result ? <p role="status">جارٍ تحميل الإحصائية…</p> :
       <>
+        {chart}
         <p className="text-sm text-muted-foreground">عدد صفحات المواد المسجّلة {result.length}</p>
         {groups.map((group) => <article key={group.title} className="space-y-3 rounded-lg border p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

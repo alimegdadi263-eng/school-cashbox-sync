@@ -9,6 +9,7 @@ import { lanLoad, lanSave, useLanSync } from "@/hooks/useLanStorage";
 import { supabase } from "@/integrations/supabase/client";
 import { ministryName } from "@/lib/directorateBrand";
 import { libraryStorageKey, publicLibraryEntry, type LibraryEntry, type SharedLibraryEntry } from "@/lib/libraryRegister";
+import StatisticsChart from "@/components/StatisticsChart";
 
 const detailsFields = {
   author: "المؤلف", title: "الكتاب", part: "الجزء", edition: "الطبعة",
@@ -244,6 +245,11 @@ export function DirectorateLibrary({ school, schoolName, canRemove = false }: { 
     {error ? <p role="alert">تعذر تحميل سجل المكتبة.</p> : data === undefined ? <p>جارٍ التحميل…</p> :
       !data ? <p>المدرسة لسه ما أرسلت سجل المكتبة.</p> : <>
         <p className="text-sm">آخر إرسال {new Intl.DateTimeFormat("ar-JO", { dateStyle: "medium", timeZone: "Asia/Amman" }).format(new Date(data.date))}</p>
+        <StatisticsChart title="إحصائيات مكتبة المدرسة" unit="كتاب" rows={[
+          { name: "إجمالي الكتب", value: data.rows.length },
+          { name: "كتب مسجّل إخراجها", value: data.rows.filter((entry) => entry.outgoingNumber || entry.outgoingDate).length },
+          { name: "كتب دون إخراج مسجّل", value: data.rows.filter((entry) => !entry.outgoingNumber && !entry.outgoingDate).length },
+        ]} />
         <label className="block text-sm">بحث بالكتاب أو المؤلف أو التصنيف<Input value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         {rows.length ? <><div className="overflow-x-auto"><LibraryTable entries={rows} /></div>
           <details><summary className="cursor-pointer font-medium">الوارد والإخراج والتصنيف</summary><div className="overflow-x-auto"><LibraryTable entries={rows} movement /></div></details></> :

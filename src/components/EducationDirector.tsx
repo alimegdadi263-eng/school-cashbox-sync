@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import StatisticsChart from "@/components/StatisticsChart";
 import { createPortal } from "react-dom";
 import WithdrawMessageButton from "@/components/WithdrawMessageButton";
 import { Button } from "@/components/ui/button";
@@ -188,6 +189,11 @@ export default function EducationDirector({ openSchool }: { openSchool: (school:
     </nav>
     {message && <p role="alert">{message}</p>}
     {tab === "schools" && (schools ? <>
+      <StatisticsChart title="إحصائيات متابعة المدارس" unit="مدرسة" rows={[
+        { name: "بانتظار أول مزامنة", value: schools.filter((school) => !school.last_sync).length },
+        { name: "لها مزامنة وبانتظار الاعتماد", value: schools.filter((school) => !!school.last_sync && school.pending > 0).length },
+        { name: "لها مزامنة دون طلبات معلقة", value: schools.filter((school) => !!school.last_sync && school.pending === 0).length },
+      ]} />
       <Button variant={filter === "all" ? "default" : "outline"} aria-pressed={filter === "all"}
         onClick={() => setFilter("all")}>جميع المدارس · {schools.length}</Button>
       <figure aria-label="مخطط متابعة المدارس" className="space-y-4 rounded-xl border bg-[#f5f8f5] p-4">
