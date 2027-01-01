@@ -24,6 +24,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ar } from "date-fns/locale";
+import { BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Plus,
   Trash2,
@@ -2202,6 +2203,55 @@ function AdminFormsSection({ schoolName, directorName, userId }: { schoolName: s
   );
 }
 
+function SecretaryStatistics({ userId, registers }: { userId: string; registers: RegisterCategory[] }) {
+  const [pages, setPages] = useState<RegisterPage[]>();
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void collectRegisterPages(userId).then((result) => {
+      if (active) setPages(result);
+    }).catch(() => {
+      if (active) setError(true);
+    });
+    return () => { active = false; };
+  }, [userId]);
+
+  if (error) return <p role="alert">تعذر قراءة السجلات. تحقق من اتصال الشبكة المدرسية وأعد فتح الإحصائيات.</p>;
+  if (!pages) return <p role="status">جارٍ تحميل الإحصائيات…</p>;
+
+  const data = [...registers, { id: "library", label: "المكتبة" }].map(({ id, label }) => {
+    const entries = pages.filter((page) => page.category === id);
+    return { name: label, pages: entries.length, balance: entries.reduce((sum, page) => sum + page.balance, 0) };
+  });
+
+  return <Card>
+    <CardHeader>
+      <CardTitle>إحصائيات سجلات السكرتير</CardTitle>
+      <p className="text-sm text-muted-foreground">عدد صفحات المواد في كل سجل</p>
+    </CardHeader>
+    <CardContent className="space-y-4">
+      <div dir="ltr" className="h-[340px] w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 12, right: 12, left: 8, bottom: 40 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="name" interval={0} angle={-25} textAnchor="end" height={70} tick={{ fontSize: 11 }} />
+            <YAxis allowDecimals={false} />
+            <Tooltip />
+            <Bar dataKey="pages" name="عدد الصفحات" fill="#16835d" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <Table>
+        <TableHeader><TableRow><TableHead>السجل</TableHead><TableHead>عدد الصفحات</TableHead><TableHead>مجموع الرصيد</TableHead></TableRow></TableHeader>
+        <TableBody>{data.map((entry) => <TableRow key={entry.name}>
+          <TableCell>{entry.name}</TableCell><TableCell>{entry.pages}</TableCell><TableCell>{entry.balance}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+    </CardContent>
+  </Card>;
+}
+
 // ─── Main Page ───
 export default function SecretaryPage() {
   const { user, schoolName: authSchoolName } = useAuth();
@@ -2283,6 +2333,7 @@ export default function SecretaryPage() {
         <Tabs value={mainTab} onValueChange={setMainTab}>
           <TabsList className="flex h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="inventory">📦 الجرد</TabsTrigger>
+            <TabsTrigger value="statistics">الإحصائيات البيانية</TabsTrigger>
             <TabsTrigger value="disposal">🗑️ الإتلاف</TabsTrigger>
             <TabsTrigger value="absence">📋 الغياب</TabsTrigger>
             <TabsTrigger value="forms">📄 النماذج</TabsTrigger>
@@ -2290,6 +2341,9 @@ export default function SecretaryPage() {
             <TabsTrigger value="inventory-exchange">تقارير المديرية</TabsTrigger>
           </TabsList>
 
+          <TabsContent value="statistics" className="mt-4">
+            <SecretaryStatistics key={userId} userId={userId} registers={registers} />
+          </TabsContent>
           <TabsContent value="inventory" className="mt-4">
             <div className="mb-4 flex flex-wrap items-end gap-3">
               <form className="flex items-end gap-2" onSubmit={addRegister}>
