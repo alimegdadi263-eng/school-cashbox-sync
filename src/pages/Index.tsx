@@ -4,7 +4,7 @@ import { useFinance } from "@/context/FinanceContext";
 import { ACCOUNT_COLUMNS, TRANSACTION_TYPE_LABELS } from "@/types/finance";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Link } from "react-router-dom";
-import { ArrowDownCircle, ArrowLeft, ArrowUpCircle, Archive, CalendarDays, ClipboardList, FileText, GraduationCap, Users, Wallet } from "lucide-react";
+import { ArrowDownCircle, ArrowLeft, ArrowUpCircle, Archive, CalendarDays, ClipboardList, FileText, GraduationCap, MapPin, Users, Wallet } from "lucide-react";
 
 export default function Dashboard() {
   const { state, getColumnBalance, getTotalBalance } = useFinance();
@@ -46,6 +46,22 @@ export default function Dashboard() {
           </div>
           <p className="mt-3 text-sm text-primary-foreground/75 sm:mt-0">مرحباً بك، اختر القسم الذي تريد العمل عليه</p>
         </div>
+
+        <Card className="border-primary/20">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+            <div className="flex items-center gap-3">
+              <MapPin className="h-6 w-6 text-primary" aria-hidden="true" />
+              <div>
+                <h2 className="font-bold text-primary">موقع مديرية التربية والتعليم</h2>
+                <p className="text-sm text-muted-foreground">كفريوبا، غرب إشارة ناطفة، مقابل متصرفية لواء غرب إربد</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a className="rounded-md border border-primary/30 px-3 py-2 text-sm font-semibold text-primary" href="https://www.google.com/maps/search/?api=1&query=كفريوبا%20غرب%20إشارة%20ناطفة%20مقابل%20متصرفية%20لواء%20غرب%20إربد" target="_blank" rel="noreferrer">Google Maps</a>
+              <a className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground" href="https://www.waze.com/ul?q=كفريوبا%20غرب%20إشارة%20ناطفة%20متصرفية%20لواء%20غرب%20إربد&navigate=yes" target="_blank" rel="noreferrer">الاتجاهات عبر Waze</a>
+            </div>
+          </CardContent>
+        </Card>
 
         <section>
           <div className="mb-4 flex items-center justify-between">
