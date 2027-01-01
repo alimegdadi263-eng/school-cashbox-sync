@@ -5,6 +5,7 @@ import { ACCOUNT_COLUMNS, TRANSACTION_TYPE_LABELS } from "@/types/finance";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Link } from "react-router-dom";
 import { ArrowDownCircle, ArrowLeft, ArrowUpCircle, Archive, CalendarDays, ClipboardList, FileText, GraduationCap, MapPin, Users, Wallet } from "lucide-react";
+import { BarChart, Bar, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 export default function Dashboard() {
   const { state, getColumnBalance, getTotalBalance } = useFinance();
@@ -22,6 +23,11 @@ export default function Dashboard() {
 
   const formatCurrency = (n: number) =>
     n.toLocaleString("ar-JO", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+  const accountChart = ACCOUNT_COLUMNS.map((account) => {
+    const balance = getColumnBalance(account.id);
+    return { name: account.label, received: balance.debit, paid: balance.credit };
+  });
 
   const quickLinks = [
     { path: "/cashbook", label: "مالية المدرسة", detail: "الصندوق والحركات والتقارير", icon: Wallet },
@@ -148,6 +154,28 @@ export default function Dashboard() {
             </CardContent>
           </Card>
         </div>
+
+        <Card className="shadow-card">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-lg">الرسم البياني للحسابات</CardTitle>
+            <p className="text-sm text-muted-foreground">المقبوض والمدفوع لكل حساب للفترة {state.currentMonth} {state.currentYear}</p>
+          </CardHeader>
+          <CardContent>
+            <div dir="ltr" className="h-[340px] w-full" aria-label="مقارنة المقبوض والمدفوع حسب الحساب">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={accountChart} margin={{ top: 12, right: 12, left: 8, bottom: 35 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" interval={0} angle={-25} textAnchor="end" height={65} tick={{ fontSize: 11 }} />
+                  <YAxis width={65} tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                  <Legend />
+                  <Bar dataKey="received" name="المقبوض" fill="#16835d" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="paid" name="المدفوع" fill="#c39037" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Account Balances */}
         <Card className="shadow-card">
